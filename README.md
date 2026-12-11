@@ -22,7 +22,7 @@
 
 ## شروع سریع (VPS لینوکس)
 ```bash
-unzip tonpay-bot-1.0.3.zip && cd tonpay-bot
+unzip tonpay-bot-1.0.4.zip && cd tonpay-bot
 ./scripts/install.sh        # .env را با Secretهای تصادفی می‌سازد و سرویس‌ها را بالا می‌آورد
 ./scripts/logs.sh           # مشاهدهٔ Log
 ```
