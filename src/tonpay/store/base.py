@@ -197,7 +197,7 @@ class Store(ABC):
 
     # ---- jobs --------------------------------------------------------------------
     @abstractmethod
-    async def enqueue_job(self, kind: str, ref: str, run_at: float) -> Job: ...
+    async def enqueue_job(self, kind: str, ref: str, run_at: float, created_at: float | None = None) -> Job: ...
 
     @abstractmethod
     async def has_open_job(self, kind: str, ref_prefix: str) -> bool:
