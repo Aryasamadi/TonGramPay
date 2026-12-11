@@ -480,13 +480,14 @@ class MemoryStore(Store):
         return None
 
     # ---- jobs
-    async def enqueue_job(self, kind: str, ref: str, run_at: float) -> Job:
+    async def enqueue_job(self, kind: str, ref: str, run_at: float, created_at: float | None = None) -> Job:
         async with self.lock:
             for j in self.jobs.values():
                 if j.kind == kind and j.ref == ref and j.status in ("queued", "running"):
                     j.next_run_at = min(j.next_run_at, run_at)
                     return _c(j)
-            j = Job(next(self.ids), kind, ref, next_run_at=run_at, created_at=self.clock())
+            j = Job(next(self.ids), kind, ref, next_run_at=run_at,
+                    created_at=created_at if created_at is not None else self.clock())
             self.jobs[j.id] = j
             return _c(j)
 
