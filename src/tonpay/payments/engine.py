@@ -163,7 +163,7 @@ class PaymentEngine:
             await self.store.transition(it.id, S.SUBMITTED.value, "sent_transaction received from Telegram",
                                         f"user:{user_id}",
                                         expected={S.AWAITING_PAYMENT.value, S.CREATED.value})
-            await self.store.enqueue_job("verify_report", str(report.id), now + 2)
+            await self.store.enqueue_job("verify_report", str(report.id), now + 2, created_at=now)
             await self.store.add_wallet_observation(user_id, wallet_raw, "widget_sent_transaction", it.id, None)
         return "pending"
 
@@ -327,7 +327,7 @@ class PaymentEngine:
         for r in await self.store.list_sent_reports(intent_id):
             if r.status != "matched":
                 await self.store.set_report_status(r.id, "pending", "recheck requested by admin")
-                await self.store.enqueue_job("verify_report", str(r.id), now)
+                await self.store.enqueue_job("verify_report", str(r.id), now, created_at=now)
         await self.scan_account(it.recipient_address_raw)
         await self.store.audit(actor, "payment.recheck", "payment", intent_id, {})
         return "queued"
@@ -396,7 +396,8 @@ class PaymentEngine:
 
     async def _defer_tx(self, intent_id: str | None, account_raw: str, tx: ChainTx, now: float, why: str) -> None:
         """Persist a durable re-read of ``tx`` before the scan cursor moves past it."""
-        await self.store.enqueue_job(DEFERRED_TX_JOB, f"{intent_id or '-'}|{account_raw}|{tx.hash_hex}", now + 10)
+        await self.store.enqueue_job(DEFERRED_TX_JOB, f"{intent_id or '-'}|{account_raw}|{tx.hash_hex}", now + 10,
+                                     created_at=now)
         await self.store.log_reconciliation(intent_id, tx.provider, "scan", "deferred",
                                             {"tx": tx.hash_hex, "account": account_raw, "reason": why})
 
@@ -443,7 +444,7 @@ class PaymentEngine:
             # payment (another wallet, Tonkeeper link, retry) and not the widget transaction at all.
             if not in_job:
                 for r in pending:
-                    await self.store.enqueue_job("verify_report", str(r.id), now)
+                    await self.store.enqueue_job("verify_report", str(r.id), now, created_at=now)
                 await self._defer_tx(it.id, account_raw, tx, now, "widget verification pending for this order")
                 return "deferred"
             if age < self.s.deferred_wait_seconds:
