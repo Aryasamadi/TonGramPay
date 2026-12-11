@@ -331,7 +331,7 @@ class PgStore(Store):
                     return _intent(r)
             except asyncpg.UniqueViolationError as exc:
                 if getattr(exc, "constraint_name", "") == "payment_intents_one_open_per_link" and intent.link_id:
-                    existing = await self.find_open_intent(intent.payer_user_id or 0, intent.link_id)
+                    existing = await self.find_open_intent(intent.payer_user_id or 0, intent.link_id, conn=c)
                     if existing:
                         return existing
                 raise DuplicateError(getattr(exc, "constraint_name", "unique")) from exc
@@ -351,8 +351,8 @@ class PgStore(Store):
         r = await self.pool.fetchrow("SELECT * FROM payment_intents WHERE comment=$1 AND parent_id IS NULL", comment)
         return _intent(r) if r else None
 
-    async def find_open_intent(self, payer_user_id: int, link_id: int) -> Intent | None:
-        r = await self.pool.fetchrow(
+    async def find_open_intent(self, payer_user_id: int, link_id: int, conn: Any = None) -> Intent | None:
+        r = await (conn or self.pool).fetchrow(
             f"""SELECT * FROM payment_intents WHERE payer_user_id=$1 AND link_id=$2 AND parent_id IS NULL
                 AND status IN {OPEN_SQL} LIMIT 1""", payer_user_id, link_id)
         return _intent(r) if r else None
@@ -607,12 +607,12 @@ class PgStore(Store):
             "SELECT owner_user_id FROM payment_links WHERE recipient_address_raw=$1 ORDER BY id DESC LIMIT 1", account_raw)
 
     # ---- jobs
-    async def enqueue_job(self, kind: str, ref: str, run_at: float) -> Job:
+    async def enqueue_job(self, kind: str, ref: str, run_at: float, created_at: float | None = None) -> Job:
         r = await self.pool.fetchrow(
-            """INSERT INTO jobs(kind, ref, next_run_at) VALUES ($1,$2,$3)
+            """INSERT INTO jobs(kind, ref, next_run_at, created_at) VALUES ($1,$2,$3, COALESCE($4, now()))
                ON CONFLICT (kind, ref) WHERE status IN ('queued','running')
                DO UPDATE SET next_run_at = LEAST(jobs.next_run_at, EXCLUDED.next_run_at), updated_at=now()
-               RETURNING *""", kind, ref, dt(run_at))
+               RETURNING *""", kind, ref, dt(run_at), dt(created_at) if created_at is not None else None)
         return _job(r)
 
     async def has_open_job(self, kind: str, ref_prefix: str) -> bool:
