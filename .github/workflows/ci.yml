@@ -1,0 +1,129 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Static analysis (ruff, bandit, mypy advisory, shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - name: Ruff lint
+        run: ruff check src tests
+      - name: Bandit (medium+ severity)
+        run: bandit -q -r src -ll -c pyproject.toml
+      - name: Mypy (advisory, does not fail the build)
+        run: mypy || echo "::warning::mypy reported issues (advisory)"
+      - name: Shellcheck
+        run: shellcheck -x scripts/*.sh
+      - name: Byte-compile
+        run: python -m compileall -q src tests
+
+  unit:
+    name: Unit + scenario tests (SIMULATED chain, MemoryStore)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - name: Tests (state machine, idempotency, concurrency, duplicate, timeout, bounce, provider errors, widget data)
+        env: { PYTHONPATH: src }
+        run: |
+          set -o pipefail
+          coverage run -m unittest discover -s tests -t . -v 2>&1 | tee unit.log
+          coverage report -m | tail -n 40
+          coverage xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-report-py${{ matrix.python }}
+          path: |
+            unit.log
+            coverage.xml
+
+  integration:
+    name: Integration (real PostgreSQL 16, migrations, SIMULATED chain)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tonpay
+          POSTGRES_PASSWORD: tonpay-ci-only
+          POSTGRES_DB: tonpay_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tonpay" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PYTHONPATH: src
+      DATABASE_URL: postgresql://tonpay:tonpay-ci-only@localhost:5432/tonpay_test
+      TEST_DATABASE_URL: postgresql://tonpay:tonpay-ci-only@localhost:5432/tonpay_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - name: Apply migrations
+        run: python -m tonpay migrate
+      - name: Migrations are complete and unchanged
+        run: python -m tonpay migrate --check
+      - name: Engine scenarios on PostgreSQL + constraint/concurrency tests
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -t . -v 2>&1 | tee integration.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: integration-report, path: integration.log }
+
+  dependencies:
+    name: Dependency vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt --strict
+      - if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+
+  docker:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t tonpay-bot:ci .
+      - name: Smoke (CLI works, image runs as non-root)
+        run: |
+          docker run --rm tonpay-bot:ci gen-secrets > /dev/null
+          test "$(docker run --rm --entrypoint id tonpay-bot:ci -u)" = "10001"
+      - name: Compose file is valid
+        run: cp .env.example .env && sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=x/' .env && docker compose config -q
+
+  package:
+    name: Release artifact (ZIP)
+    needs: [static, unit, integration, dependencies, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/release_zip.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: tonpay-bot-zip, path: "dist/*" }

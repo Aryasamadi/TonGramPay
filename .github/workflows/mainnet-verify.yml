@@ -1,0 +1,58 @@
+# MANUAL, PROTECTED. Verifies a REAL mainnet payment that a human made beforehand with a tiny amount
+# from a wallet you control (see docs/MAINNET_TESTING.md). This workflow is READ-ONLY: it never holds
+# keys and cannot move funds. The "mainnet" environment must require reviewer approval (repo settings).
+name: Mainnet payment verification (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type exactly: I CONFIRM THIS IS A CONTROLLED SMALL MAINNET TEST'
+        required: true
+      msg_hash:
+        description: "msg_hash from the sent_transaction query (admin panel -> payment -> sent reports)"
+        required: true
+      wallet:
+        description: "Sending wallet address (as reported by Telegram)"
+        required: true
+      recipient:
+        description: "Recipient fixed address"
+        required: true
+      amount_nano:
+        description: "Expected amount in nanoton"
+        required: true
+      comment:
+        description: "Tracking code / comment"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.inputs.confirm == 'I CONFIRM THIS IS A CONTROLLED SMALL MAINNET TEST'
+    runs-on: ubuntu-latest
+    environment: mainnet
+    env:
+      PYTHONPATH: src
+      TONCENTER_API_KEY: ${{ secrets.TONCENTER_API_KEY }}
+      TONAPI_API_KEY: ${{ secrets.TONAPI_API_KEY }}
+      IN_MSG_HASH: ${{ github.event.inputs.msg_hash }}
+      IN_WALLET: ${{ github.event.inputs.wallet }}
+      IN_RECIPIENT: ${{ github.event.inputs.recipient }}
+      IN_AMOUNT: ${{ github.event.inputs.amount_nano }}
+      IN_COMMENT: ${{ github.event.inputs.comment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Guard - amount must be tiny (<= 0.05 TON)
+        run: '[[ "$IN_AMOUNT" =~ ^[0-9]+$ ]] && test "$IN_AMOUNT" -le 50000000'
+      - name: Verify with production rules against live mainnet data
+        run: |
+          python -m tonpay verify-tx --msg-hash "$IN_MSG_HASH" --wallet "$IN_WALLET" --recipient "$IN_RECIPIENT" \
+            --amount-nano "$IN_AMOUNT" --comment "$IN_COMMENT" | tee mainnet-verify.json
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mainnet-verify, path: mainnet-verify.json }

@@ -1,0 +1,36 @@
+# LIVE but READ-ONLY: talks to real TON mainnet indexers, never sends funds and has no wallet keys.
+name: Live provider check (read-only)
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: "Any mainnet account (e.g. your recipient wallet) whose latest transactions are parsed"
+        required: true
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: providers
+    env:
+      PYTHONPATH: src
+      TONCENTER_API_KEY: ${{ secrets.TONCENTER_API_KEY }}
+      TONAPI_API_KEY: ${{ secrets.TONAPI_API_KEY }}
+      ACCOUNT: ${{ github.event.inputs.account || vars.SMOKE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Provider ping + live parsing of real transactions
+        run: |
+          set -o pipefail
+          test -n "$ACCOUNT" || { echo "set input 'account' or repository variable SMOKE_ACCOUNT"; exit 1; }
+          python -m tonpay provider-smoke --account "$ACCOUNT" | tee provider-smoke.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: provider-smoke, path: provider-smoke.json }
