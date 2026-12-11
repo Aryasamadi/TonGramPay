@@ -1,0 +1,129 @@
+# tonpay-bot 1.0.2 — sandbox run 2026-12-11 (Python 3.12, no PostgreSQL). SIMULATED chain/Telegram.
+# Ran 121: 114 ok, 0 failures, 0 errors, 7 skipped
+
+test_full_widget_payment_with_receipts (builtins.PaymentFlowTests.test_full_widget_payment_with_receipts) ... ok
+test_invalid_amount_and_address (builtins.PaymentFlowTests.test_invalid_amount_and_address) ... ok
+test_manual_wallet_is_unverified_and_never_proven (builtins.PaymentFlowTests.test_manual_wallet_is_unverified_and_never_proven) ... ok
+test_recipient_blocked_bot_is_recorded (builtins.PaymentFlowTests.test_recipient_blocked_bot_is_recorded) ... ok
+test_redelivered_update_processed_once (builtins.PaymentFlowTests.test_redelivered_update_processed_once) ... ok
+test_widget_query_from_other_user_rejected (builtins.PaymentFlowTests.test_widget_query_from_other_user_rejected) ... ok
+test_missing_state_init_rejected (builtins.SignVerifyTests.test_missing_state_init_rejected) ... ok
+test_other_users_challenge_rejected (builtins.SignVerifyTests.test_other_users_challenge_rejected) ... ok
+test_replay_rejected (builtins.SignVerifyTests.test_replay_rejected) ... ok
+test_valid_signature_verifies_wallet (builtins.SignVerifyTests.test_valid_signature_verifies_wallet) ... ok
+test_wrong_domain_rejected (builtins.SignVerifyTests.test_wrong_domain_rejected) ... ok
+test_wrong_key_in_query_rejected (builtins.SignVerifyTests.test_wrong_key_in_query_rejected) ... ok
+test_admin_approve_requires_matched_tx (builtins.AdminTests.test_admin_approve_requires_matched_tx) ... ok
+test_admin_provider_token_encrypted_and_message_deleted (builtins.AdminTests.test_admin_provider_token_encrypted_and_message_deleted) ... ok
+test_admin_search_and_export (builtins.AdminTests.test_admin_search_and_export) ... ok
+test_non_admin_denied_and_audited (builtins.AdminTests.test_non_admin_denied_and_audited) ... ok
+test_secret_and_failure_codes (builtins.WebhookTests.test_secret_and_failure_codes) ... ok
+test_bounced (builtins.EngineScenarios.test_bounced) ... ok
+test_concurrent_payments_same_address (builtins.EngineScenarios.test_concurrent_payments_same_address) ... ok
+test_confirmed_widget_payment (builtins.EngineScenarios.test_confirmed_widget_payment) ... ok
+test_duplicate_second_payment_not_recredited (builtins.EngineScenarios.test_duplicate_second_payment_not_recredited) ... ok
+test_failed_sender_tx (builtins.EngineScenarios.test_failed_sender_tx) ... ok
+test_foreign_user_cannot_use_intent (builtins.EngineScenarios.test_foreign_user_cannot_use_intent) ... ok
+test_msg_hash_is_not_tx_hash (builtins.EngineScenarios.test_msg_hash_is_not_tx_hash) ... ok
+test_not_final_keeps_pending (builtins.EngineScenarios.test_not_final_keeps_pending) ... ok
+test_open_intent_reused (builtins.EngineScenarios.test_open_intent_reused) ... ok
+test_overpaid (builtins.EngineScenarios.test_overpaid) ... ok
+test_provider_outage_then_recovery (builtins.EngineScenarios.test_provider_outage_then_recovery) ... ok
+test_redelivered_sent_transaction_is_idempotent (builtins.EngineScenarios.test_redelivered_sent_transaction_is_idempotent) ... ok
+test_self_payment_rejected (builtins.EngineScenarios.test_self_payment_rejected) ... ok
+test_underpaid (builtins.EngineScenarios.test_underpaid) ... ok
+test_wrong_destination_not_attributed (builtins.EngineScenarios.test_wrong_destination_not_attributed) ... ok
+test_comment_only_auto_confirm_when_enabled_is_unproven (builtins.ScannerScenarios.test_comment_only_auto_confirm_when_enabled_is_unproven) ... ok
+test_comment_only_goes_to_manual_review_by_default (builtins.ScannerScenarios.test_comment_only_goes_to_manual_review_by_default) ... ok
+test_payment_without_comment_is_anonymous (builtins.ScannerScenarios.test_payment_without_comment_is_anonymous) ... ok
+test_same_amount_and_time_never_attributed (builtins.ScannerScenarios.test_same_amount_and_time_never_attributed) ... ok
+test_scanner_rerun_no_double_record (builtins.ScannerScenarios.test_scanner_rerun_no_double_record) ... ok
+test_scanner_then_widget_upgrades_identity (builtins.ScannerScenarios.test_scanner_then_widget_upgrades_identity) ... ok
+test_tracking_code_paid_to_other_recipient_not_attributed (builtins.ScannerScenarios.test_tracking_code_paid_to_other_recipient_not_attributed) ... ok
+test_expiry_requires_chain_check (builtins.TimeoutScenarios.test_expiry_requires_chain_check) ... ok
+test_late_payment_after_expiry_is_reviewed_not_lost (builtins.TimeoutScenarios.test_late_payment_after_expiry_is_reviewed_not_lost) ... ok
+test_no_new_attempt_until_chain_checked (builtins.TimeoutScenarios.test_no_new_attempt_until_chain_checked) ... ok
+test_pending_report_blocks_expiry (builtins.TimeoutScenarios.test_pending_report_blocks_expiry) ... ok
+test_external_payment_while_widget_report_pending_is_not_lost (builtins.DeferredMatchScenarios.test_external_payment_while_widget_report_pending_is_not_lost) ... ok
+test_incomplete_provider_data_is_reread_not_dropped (builtins.DeferredMatchScenarios.test_incomplete_provider_data_is_reread_not_dropped) ... ok
+test_persistently_incomplete_data_goes_to_review_with_evidence (builtins.DeferredMatchScenarios.test_persistently_incomplete_data_goes_to_review_with_evidence) ... ok
+test_provider_outage_escalates_but_never_credits (builtins.DeferredMatchScenarios.test_provider_outage_escalates_but_never_credits) ... ok
+test_scanner_first_widget_payment_stays_attested (builtins.DeferredMatchScenarios.test_scanner_first_widget_payment_stays_attested) ... ok
+test_stuck_widget_report_escalates_to_manual_review (builtins.DeferredMatchScenarios.test_stuck_widget_report_escalates_to_manual_review) ... ok
+test_widget_and_external_payment_records_duplicate (builtins.DeferredMatchScenarios.test_widget_and_external_payment_records_duplicate) ... ok
+test_lagging_indexer_blocks_new_attempt_and_expiry (builtins.IndexerLagAndFinalityScenarios.test_lagging_indexer_blocks_new_attempt_and_expiry) ... ok
+test_overpaid_alerts_admin_with_excess (builtins.IndexerLagAndFinalityScenarios.test_overpaid_alerts_admin_with_excess) ... ok
+test_transaction_at_indexer_head_waits_for_next_block (builtins.IndexerLagAndFinalityScenarios.test_transaction_at_indexer_head_waits_for_next_block) ... ok
+test_unavailable_head_never_advances_coverage (builtins.IndexerLagAndFinalityScenarios.test_unavailable_head_never_advances_coverage) ... ok
+test_audit_log_is_append_only (builtins.PgConstraintTests.test_audit_log_is_append_only) ... skipped 'TEST_DATABASE_URL not set'
+test_concurrent_job_claims_are_exclusive (builtins.PgConstraintTests.test_concurrent_job_claims_are_exclusive) ... skipped 'TEST_DATABASE_URL not set'
+test_confirmed_without_tx_violates_check (builtins.PgConstraintTests.test_confirmed_without_tx_violates_check) ... skipped 'TEST_DATABASE_URL not set'
+test_enqueue_dedup (builtins.PgConstraintTests.test_enqueue_dedup) ... skipped 'TEST_DATABASE_URL not set'
+test_migrations_idempotent (builtins.PgConstraintTests.test_migrations_idempotent) ... skipped 'TEST_DATABASE_URL not set'
+test_msg_hash_unique_and_idempotent (builtins.PgConstraintTests.test_msg_hash_unique_and_idempotent) ... skipped 'TEST_DATABASE_URL not set'
+test_one_open_intent_per_link_under_race (builtins.PgConstraintTests.test_one_open_intent_per_link_under_race) ... skipped 'TEST_DATABASE_URL not set'
+test_bounce_phase_detected (builtins.ToncenterParseTests.test_bounce_phase_detected) ... ok
+test_missing_fields_fail_closed (builtins.ToncenterParseTests.test_missing_fields_fail_closed) ... ok
+test_numeric_finality_enforced_only_when_calibrated (builtins.ToncenterParseTests.test_numeric_finality_enforced_only_when_calibrated) ... ok
+test_parse (builtins.ToncenterParseTests.test_parse) ... ok
+test_error_mapping (builtins.ToncenterHttpTests.test_error_mapping) ... ok
+test_get_public_key (builtins.ToncenterHttpTests.test_get_public_key) ... ok
+test_head_is_read_first_and_failure_fails_closed (builtins.ToncenterHttpTests.test_head_is_read_first_and_failure_fails_closed) ... ok
+test_requests_and_auth_header (builtins.ToncenterHttpTests.test_requests_and_auth_header) ... ok
+test_all_down_raises_and_circuit_opens (builtins.PoolTests.test_all_down_raises_and_circuit_opens) ... ok
+test_failover_to_fallback (builtins.PoolTests.test_failover_to_fallback) ... ok
+test_finality_capable_filter (builtins.PoolTests.test_finality_capable_filter) ... ok
+test_answer_and_chat_data_limits (builtins.WidgetTests.test_answer_and_chat_data_limits) ... ok
+test_profile_rules (builtins.WidgetTests.test_profile_rules) ... ok
+test_size_limits (builtins.WidgetTests.test_size_limits) ... ok
+test_bad_master_key (builtins.CryptoTests.test_bad_master_key) ... ok
+test_mask (builtins.CryptoTests.test_mask) ... ok
+test_rotation_old_keys (builtins.CryptoTests.test_rotation_old_keys) ... ok
+test_roundtrip_and_context_binding (builtins.CryptoTests.test_roundtrip_and_context_binding) ... ok
+test_tamper_and_wrong_key (builtins.CryptoTests.test_tamper_and_wrong_key) ... ok
+test_bot_token_and_registered_secret (builtins.RedactTests.test_bot_token_and_registered_secret) ... ok
+test_header_patterns (builtins.RedactTests.test_header_patterns) ... ok
+test_logging_filter (builtins.RedactTests.test_logging_filter) ... ok
+test_bucket (builtins.RateLimitTests.test_bucket) ... ok
+test_rejections (builtins.ConfigTests.test_rejections) ... ok
+test_valid (builtins.ConfigTests.test_valid) ... ok
+test_webhook_ok (builtins.ConfigTests.test_webhook_ok) ... ok
+test_roundtrip (builtins.BackupFormatTests.test_roundtrip) ... ok
+test_short_passphrase (builtins.BackupFormatTests.test_short_passphrase) ... ok
+test_wrong_passphrase_tamper_truncate (builtins.BackupFormatTests.test_wrong_passphrase_tamper_truncate) ... ok
+test_checksum_and_format_errors (builtins.AddressTests.test_checksum_and_format_errors) ... ok
+test_official_address_parses_and_roundtrips (builtins.AddressTests.test_official_address_parses_and_roundtrips) ... ok
+test_same_address_across_forms (builtins.AddressTests.test_same_address_across_forms) ... ok
+test_testnet_rejected_for_users (builtins.AddressTests.test_testnet_rejected_for_users) ... ok
+test_empty_cell_hash_known_vector (builtins.CellTests.test_empty_cell_hash_known_vector) ... ok
+test_garbage_rejected (builtins.CellTests.test_garbage_rejected) ... ok
+test_official_boc_roundtrip_byte_exact (builtins.CellTests.test_official_boc_roundtrip_byte_exact) ... ok
+test_tree_roundtrip_and_crc (builtins.CellTests.test_tree_roundtrip_and_crc) ... ok
+test_roundtrip (builtins.CommentTests.test_roundtrip) ... ok
+test_snake_and_non_comment (builtins.CommentTests.test_snake_and_non_comment) ... ok
+test_too_long (builtins.CommentTests.test_too_long) ... ok
+test_malformed (builtins.SignDataTests.test_malformed) ... ok
+test_stateinit_derivation (builtins.SignDataTests.test_stateinit_derivation) ... ok
+test_tampered_payload_fails (builtins.SignDataTests.test_tampered_payload_fails) ... ok
+test_valid_signature (builtins.SignDataTests.test_valid_signature) ... ok
+test_wrong_key_domain_payload_time (builtins.SignDataTests.test_wrong_key_domain_payload_time) ... ok
+test_amounts (builtins.UnitsAndHashes.test_amounts) ... ok
+test_hash_normalization (builtins.UnitsAndHashes.test_hash_normalization) ... ok
+test_comment_case_whitespace_tolerated (builtins.VerifierTests.test_comment_case_whitespace_tolerated) ... ok
+test_consistency (builtins.VerifierTests.test_consistency) ... ok
+test_finality_requires_committed_head_margin (builtins.VerifierTests.test_finality_requires_committed_head_margin) ... ok
+test_outcomes_matrix (builtins.VerifierTests.test_outcomes_matrix) ... ok
+test_sender_checks (builtins.VerifierTests.test_sender_checks) ... ok
+test_all_states_have_entry (builtins.StateMachineTests.test_all_states_have_entry) ... ok
+test_decision_comment_only (builtins.StateMachineTests.test_decision_comment_only) ... ok
+test_decision_duplicate (builtins.StateMachineTests.test_decision_duplicate) ... ok
+test_decision_never_pays_without_tx (builtins.StateMachineTests.test_decision_never_pays_without_tx) ... ok
+test_decision_overpaid_alerts_admin (builtins.StateMachineTests.test_decision_overpaid_alerts_admin) ... ok
+test_requires_tx_set (builtins.StateMachineTests.test_requires_tx_set) ... ok
+test_retry_never_changes_final_state (builtins.StateMachineTests.test_retry_never_changes_final_state) ... ok
+test_terminal_states_are_final (builtins.StateMachineTests.test_terminal_states_are_final) ... ok
+
+----------------------------------------------------------------------
+Ran 121 tests in 0.914s
+
+OK (skipped=7)
