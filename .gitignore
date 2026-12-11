@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+backups/
+dist/
+__pycache__/
+*.pyc
+.coverage
+coverage.xml
+.venv/

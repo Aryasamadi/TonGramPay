@@ -1,0 +1,85 @@
+# TonPay Bot stack: PostgreSQL + one-shot migrations + bot + monitor worker (+ optional Caddy for HTTPS).
+# All secrets come from .env (never committed). Start: ./scripts/start.sh
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }   # log rotation
+
+x-app: &app
+  image: ${TONPAY_IMAGE:-tonpay-bot:local}
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://tonpay:${POSTGRES_PASSWORD}@db:5432/tonpay
+  restart: unless-stopped
+  logging: *logging
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tonpay
+      POSTGRES_USER: tonpay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tonpay -d tonpay"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+    depends_on: { db: { condition: service_healthy } }
+
+  bot:
+    <<: *app
+    command: ["bot"]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    ports: ["127.0.0.1:${LISTEN_PORT:-8080}:8080"]
+    volumes: [./backups:/backups]
+    healthcheck:
+      test: ["CMD", "python", "-m", "tonpay", "healthcheck", "bot"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-m", "tonpay", "healthcheck", "worker"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [bot]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy_data:

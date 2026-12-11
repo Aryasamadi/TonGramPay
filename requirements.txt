@@ -1,0 +1,5 @@
+# Runtime dependencies (pinned). Regenerate with: pip-compile --generate-hashes pyproject.toml
+httpx==0.28.1
+aiohttp==3.11.18
+asyncpg==0.30.0
+cryptography==44.0.3
