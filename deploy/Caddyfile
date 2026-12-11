@@ -1,0 +1,11 @@
+# Automatic HTTPS (Let's Encrypt) in front of the bot webhook. Only the webhook path is exposed.
+{$PUBLIC_DOMAIN} {
+    @hook path /telegram/webhook
+    handle @hook {
+        reverse_proxy bot:8080
+    }
+    handle {
+        respond 404
+    }
+    header -Server
+}
