@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.4 — 2026-12-12
+رفع گیرکردن و خطای تست Integration در CI (PostgreSQL واقعی). مهاجرت دیتابیس لازم نیست.
+- **گیرکردن تست race:** در `create_intent` وقتی چند درخواست هم‌زمان برای یک لینک می‌رسیدند، پیدا کردن intent باز یک اتصال دوم از pool می‌گرفت و pool قفل می‌شد؛ حالا همان اتصال استفاده می‌شود.
+- **خطای تست provider-outage:** زمان ساخت job از ساعت واقعی دیتابیس می‌آمد نه ساعت فراخواننده؛ حالا `enqueue_job` زمان ساخت را از فراخواننده می‌گیرد، مثل MemoryStore.
+- **CI:** برای job Integration سقف ۱۵ دقیقه و برای تست race سقف ۳۰ ثانیه. تست جدید `test_job_created_at_uses_caller_clock`.
+
 ## 1.0.3 — 2026-12-11
 رفع خطاهای CI. رفتار پرداخت تغییری نکرده است و مهاجرت دیتابیس لازم نیست.
 - **Ruff:** رفع ASYNC210 (healthcheck با `httpx.AsyncClient`)، ASYNC240 (`mkdir` از طریق `asyncio.to_thread`)،
