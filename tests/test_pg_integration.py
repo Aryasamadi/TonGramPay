@@ -59,6 +59,10 @@ class PgConstraintTests(unittest.IsolatedAsyncioTestCase):
         b = await self.store.enqueue_job("verify_report", "7", 50)
         self.assertEqual(a.id, b.id)
 
+    async def test_job_created_at_uses_caller_clock(self):
+        j = await self.store.enqueue_job("verify_report", "clock-1", 100, created_at=1_800_000_000.0)
+        self.assertEqual(j.created_at, 1_800_000_000.0)
+
     async def test_one_open_intent_per_link_under_race(self):
         from tonpay.store.models import Intent, PaymentLink
         w = await self.store.add_wallet(2, "0:" + "3" * 64, "x", label=None, status="unverified", method="manual")
@@ -68,7 +72,7 @@ class PgConstraintTests(unittest.IsolatedAsyncioTestCase):
             code = "TP" + uuid.uuid4().hex[:10].upper()
             return await self.store.create_intent(Intent("", code, code, 2, w.address_raw, 10 ** 9, "created",
                                                          link_id=link.id, payer_user_id=1, expires_at=2e9), "t")
-        res = await asyncio.gather(*(mk() for _ in range(10)))
+        res = await asyncio.wait_for(asyncio.gather(*(mk() for _ in range(10))), timeout=30)
         self.assertEqual(len({r.id for r in res}), 1)
 
     async def test_migrations_idempotent(self):
