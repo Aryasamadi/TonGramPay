@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -26,7 +26,7 @@ OPEN_SQL = "('created','awaiting_payment','submitted','pending_verification')"
 
 
 def dt(x: float | None) -> datetime | None:
-    return None if x is None else datetime.fromtimestamp(float(x), tz=timezone.utc)
+    return None if x is None else datetime.fromtimestamp(float(x), tz=UTC)
 
 
 def ep(d: datetime | None) -> float | None:

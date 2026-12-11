@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Restore an encrypted backup into the database. DESTRUCTIVE: replaces current data.
 # Usage: ./scripts/restore.sh backups/tonpay-YYYYmmdd-HHMMSS.dump.enc
+# shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 need_env
 f="${1:-}"; [[ -f "$f" ]] || die "backup file not found: $f"

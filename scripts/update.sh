@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Update to a new release: backup first, then rebuild and restart (migrations run automatically).
+# shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 need_env
 "$(dirname "$0")/backup.sh"

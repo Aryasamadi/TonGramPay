@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # First-time installation on a Linux VPS: checks Docker, creates .env with generated secrets,
 # builds the image and starts the stack. Never prints secrets to the terminal.
+# shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 command -v docker >/dev/null || die "Docker is not installed. See docs/INSTALL_VPS.md"
 "${DC[@]}" version >/dev/null || die "Docker Compose v2 is required"

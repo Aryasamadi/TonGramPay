@@ -68,7 +68,7 @@ class BotApi:
         raise TelegramError(method, 0, "retries exhausted")
 
     async def _multipart(self, method: str, data: dict[str, Any], files: dict[str, tuple[str, bytes]]) -> Any:
-        resp = await self._client.post(self._url + method, data={k: (json.dumps(v) if isinstance(v, (dict, list))
+        resp = await self._client.post(self._url + method, data={k: (json.dumps(v) if isinstance(v, dict | list)
                                                                      else str(v)) for k, v in data.items()
                                                                  if v is not None},
                                        files={k: (n, c) for k, (n, c) in files.items()})

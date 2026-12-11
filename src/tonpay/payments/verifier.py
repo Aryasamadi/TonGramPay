@@ -9,14 +9,14 @@ Only (3) credits an order; (1) and (2) bind it to the wallet Telegram reported.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 from ..ton.address import same_address
 from ..ton.comment import normalize_comment
 from ..ton.models import ChainMsg, ChainTx
 
 
-class Outcome(str, Enum):
+class Outcome(StrEnum):
     CONFIRMED = "confirmed"
     UNDERPAID = "underpaid"
     OVERPAID = "overpaid"

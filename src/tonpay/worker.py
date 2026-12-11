@@ -85,7 +85,7 @@ class Worker:
                 await asyncio.sleep(min(30, interval * 3))
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=interval)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     async def heartbeat(self) -> None:

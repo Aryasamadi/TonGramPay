@@ -1,10 +1,10 @@
 """Payment state machine. Every status change goes through ``assert_transition``."""
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class PaymentStatus(str, Enum):
+class PaymentStatus(StrEnum):
     CREATED = "created"
     AWAITING_PAYMENT = "awaiting_payment"
     SUBMITTED = "submitted"

@@ -8,6 +8,10 @@ from typing import Mapping
 
 from .security.crypto import CryptoError, _load_key
 
+# Inside the container the webhook server must accept connections from Caddy and the Docker port mapping.
+# It is not exposed on the host: docker-compose publishes it only on 127.0.0.1, and Caddy forwards only
+# /telegram/webhook. Outside Docker, set LISTEN_HOST=127.0.0.1.
+DEFAULT_LISTEN_HOST = "0.0.0.0"  # nosec B104 - container-internal bind, see comment above
 _TOKEN_RE = re.compile(r"^(\d{5,12}):[A-Za-z0-9_-]{30,}$")
 _SECRET_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
 
@@ -49,7 +53,7 @@ class Settings:
     webhook_public_url: str | None = None
     webhook_path: str = "/telegram/webhook"
     webhook_secret: str | None = None
-    listen_host: str = "0.0.0.0"
+    listen_host: str = DEFAULT_LISTEN_HOST
     listen_port: int = 8080
     health_port: int = 8081
     network_id: str = "-239"  # Telegram Money supports TON mainnet only
@@ -175,7 +179,7 @@ class Settings:
             webhook_public_url=wh_url,
             webhook_path=(env.get("WEBHOOK_PATH") or "/telegram/webhook").strip(),
             webhook_secret=wh_secret,
-            listen_host=(env.get("LISTEN_HOST") or "0.0.0.0").strip(),
+            listen_host=(env.get("LISTEN_HOST") or DEFAULT_LISTEN_HOST).strip(),
             listen_port=_int(env, "LISTEN_PORT", 8080, 1, 65535, errors),
             health_port=_int(env, "HEALTH_PORT", 8081, 1, 65535, errors),
             network_id=network,

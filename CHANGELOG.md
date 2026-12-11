@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3 — 2026-12-11
+رفع خطاهای CI. رفتار پرداخت تغییری نکرده است و مهاجرت دیتابیس لازم نیست.
+- **Ruff:** رفع ASYNC210 (healthcheck با `httpx.AsyncClient`)، ASYNC240 (`mkdir` از طریق `asyncio.to_thread`)،
+  UP042 (`StrEnum`)، UP017 (`datetime.UTC`)، UP041 (`TimeoutError`) و دو مورد UP038 (`isinstance(x, A | B)`).
+  `UP038` از فهرست ignore حذف شد.
+- **Bandit B104:** سرور health فقط روی `127.0.0.1` گوش میدهد. bind سرور Webhook روی `0.0.0.0` داخل Container لازم است؛
+  یک‌بار در `DEFAULT_LISTEN_HOST` تعریف و با `nosec` مستند شد (روی host فقط `127.0.0.1` منتشر میشود).
+- **Shellcheck:** `.shellcheckrc` (source-path)، `# shellcheck source=lib.sh`، توضیح SC2034 در `lib.sh` و `find` به جای `ls` در `backup.sh`.
+- **وابستگیها:** `aiohttp==3.14.4` و `cryptography==50.0.0` (pip-audit: 0 آسیبپذیری، طبق اجرای محلی کاربر).
+
 ## 1.0.2 — 2026-12-11
 رفع خطرهای طراحی باقیمانده از بازبینی هستهٔ پرداخت. مهاجرت دیتابیس لازم نیست.
 - **نهایی‌بودن سخت‌گیرانه‌تر (fail-closed):** تراکنش فقط وقتی نهایی است که در بلوک Masterchain باشد **و** همان Indexer

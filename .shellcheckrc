@@ -1,0 +1,2 @@
+# Resolve `source` directives relative to each script's own directory.
+source-path=SCRIPTDIR

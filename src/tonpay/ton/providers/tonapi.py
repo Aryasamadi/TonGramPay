@@ -60,7 +60,7 @@ def parse_tonapi_tx(t: Any, provider: str) -> ChainTx | None:
         compute_success=cp.get("success") if cp and isinstance(cp.get("success"), bool) else None,
         compute_skipped=cp.get("skipped") if cp and isinstance(cp.get("skipped"), bool) else None,
         action_success=ap.get("success") if ap and isinstance(ap.get("success"), bool) else None,
-        has_bounce_phase=isinstance(t.get("bounce_phase"), (dict, str)),
+        has_bounce_phase=isinstance(t.get("bounce_phase"), dict | str),
         credit_nano=_int(cr.get("credit")) if cr else None,
         in_msg=_msg(t.get("in_msg")),
         out_msgs=tuple(x for x in (_msg(o) for o in (t.get("out_msgs") or [])) if x))

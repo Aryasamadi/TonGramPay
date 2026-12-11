@@ -94,7 +94,8 @@ async def run_bot(settings: Settings) -> None:
     runners = []
     hr = web.AppRunner(health)
     await hr.setup()
-    await web.TCPSite(hr, "0.0.0.0", settings.health_port).start()  # noqa: S104 - container-internal
+    # Only the in-container healthcheck (python -m tonpay healthcheck bot) calls this: loopback is enough.
+    await web.TCPSite(hr, "127.0.0.1", settings.health_port).start()
     runners.append(hr)
 
     async def reload_pool_loop() -> None:
@@ -167,7 +168,8 @@ async def healthcheck(settings: Settings, what: str) -> int:
         import httpx
 
         try:
-            r = httpx.get(f"http://127.0.0.1:{settings.health_port}/healthz", timeout=5)
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(f"http://127.0.0.1:{settings.health_port}/healthz")
             return 0 if r.status_code == 200 else 1
         except httpx.HTTPError:
             return 1

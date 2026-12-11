@@ -102,7 +102,7 @@ def decrypt_stream(passphrase: str, src: BinaryIO) -> Iterator[bytes]:
 
 
 async def create_backup(database_url: str, passphrase: str, backup_dir: str) -> str:
-    Path(backup_dir).mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(Path(backup_dir).mkdir, parents=True, exist_ok=True)
     name = Path(backup_dir) / f"tonpay-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}.dump.enc"
     tmp = name.with_suffix(".tmp")
     proc = await asyncio.create_subprocess_exec("pg_dump", "--format=custom", "--no-owner", f"--dbname={database_url}",
