@@ -103,7 +103,7 @@ jobs:
       - run: pip install pip-audit
       - run: pip-audit -r requirements.txt --strict
       - if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@v5
 
   docker:
     name: Docker image build
