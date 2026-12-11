@@ -53,6 +53,6 @@ jobs:
           python -m tonpay verify-tx --msg-hash "$IN_MSG_HASH" --wallet "$IN_WALLET" --recipient "$IN_RECIPIENT" \
             --amount-nano "$IN_AMOUNT" --comment "$IN_COMMENT" | tee mainnet-verify.json
           exit "${PIPESTATUS[0]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: mainnet-verify, path: mainnet-verify.json }

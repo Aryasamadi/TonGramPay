@@ -31,6 +31,6 @@ jobs:
           set -o pipefail
           test -n "$ACCOUNT" || { echo "set input 'account' or repository variable SMOKE_ACCOUNT"; exit 1; }
           python -m tonpay provider-smoke --account "$ACCOUNT" | tee provider-smoke.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: provider-smoke, path: provider-smoke.json }
