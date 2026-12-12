@@ -221,7 +221,8 @@ class MemoryStore(Store):
         return _c(self.links.get(link_id))
 
     async def list_links(self, owner_user_id: int) -> list[PaymentLink]:
-        return [_c(x) for x in self.links.values() if x.owner_user_id == owner_user_id]
+        return [_c(x) for x in sorted(self.links.values(), key=lambda v: -v.id)
+                if x.owner_user_id == owner_user_id and x.status != "deleted"]
 
     async def set_link_status(self, link_id: int, owner_user_id: int | None, status: str) -> bool:
         async with self.lock:
@@ -336,6 +337,22 @@ class MemoryStore(Store):
                 accts[it.recipient_address_raw] = accts.get(it.recipient_address_raw, False) or S(it.status) in OPEN
         return sorted(accts.items())
 
+    async def accept_terms(self, telegram_id: int, now: float) -> None:
+        async with self.lock:
+            u = self.users[telegram_id]
+            u.terms_accepted_at = u.terms_accepted_at or now
+
+    async def count_link_paid(self, link_id: int) -> int:
+        return sum(1 for x in self.intents.values() if x.link_id == link_id and x.status in ("confirmed", "overpaid"))
+
+    async def verified_wallet_owners(self, address_raw: str) -> list[int]:
+        return sorted({w.user_id for w in self.wallets.values() if w.address_raw == address_raw
+                       and w.status == "verified"})
+
+    async def open_intents_for(self, payer_user_id: int, recipient_address_raw: str) -> list[Intent]:
+        return [_c(x) for x in self.intents.values() if x.payer_user_id == payer_user_id and x.parent_id is None
+                and x.recipient_address_raw == recipient_address_raw and S(x.status) in OPEN]
+
     async def list_user_payments(self, user_id: int, limit: int = 10) -> list[Intent]:
         out = [x for x in self.intents.values() if user_id in (x.payer_user_id, x.recipient_user_id)]
         return [_c(x) for x in sorted(out, key=lambda i: -i.created_at)[:limit]]
@@ -379,11 +396,12 @@ class MemoryStore(Store):
     async def apply_verdict(self, intent_id: str, tx: ChainTx | None, verdict: Verdict, *, attested: bool,
                             allow_comment_only: bool, actor: str, admin_ids: frozenset[int],
                             report_id: int | None = None, ext_msg_hash: str | None = None,
-                            now: float) -> ApplyResult:
+                            now: float, wallet_verified: bool = False) -> ApplyResult:
         async with self.lock:
             it = self.intents[intent_id]
             existing = self.txs.get(tx.hash_hex) if tx else None
-            plan = plan_apply(it, existing, tx, verdict, attested=attested, allow_comment_only=allow_comment_only)
+            plan = plan_apply(it, existing, tx, verdict, attested=attested, allow_comment_only=allow_comment_only,
+                              wallet_verified=wallet_verified)
             rep = self.reports.get(report_id) if report_id else None
             if plan.action == "conflict":
                 self.recon.append({"intent_id": intent_id, "action": "conflict", "result": plan.note})
