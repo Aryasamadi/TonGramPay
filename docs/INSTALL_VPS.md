@@ -10,7 +10,7 @@
 ## نصب
 ```bash
 sudo mkdir -p /opt/tonpay-bot && sudo chown $USER /opt/tonpay-bot
-cd /opt/tonpay-bot && unzip ~/tonpay-bot-1.0.4.zip
+cd /opt/tonpay-bot && unzip ~/tonpay-bot-1.0.6.zip
 ./scripts/install.sh
 ```
 `install.sh` موارد زیر را انجام می‌دهد:
