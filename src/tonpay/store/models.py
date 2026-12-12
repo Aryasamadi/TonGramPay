@@ -33,7 +33,7 @@ class Wallet:
     address_friendly: str
     label: str | None = None
     status: str = "unverified"  # unverified | verified | removed
-    method: str = "manual"  # manual | sign_data
+    method: str = "manual"  # manual | sign_data | micro_payment
     public_key_hex: str | None = None
     is_default: bool = False
     created_at: float = 0.0
@@ -53,6 +53,9 @@ class Challenge:
     chat_id: int | None = None
     message_id: int | None = None
     result: str | None = None
+    # micro_payment challenges only: the wallet that must send amount_nano (purpose "micro_payment").
+    address_raw: str | None = None
+    amount_nano: int | None = None
 
 
 @dataclass
