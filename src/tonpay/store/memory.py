@@ -111,7 +111,8 @@ class MemoryStore(Store):
                     if w.status == "removed":
                         w.status = status
                     if status == "verified":
-                        w.status, w.method, w.public_key_hex, w.verified_at = status, method, public_key_hex, self.clock()
+                        w.status, w.method, w.verified_at = status, method, self.clock()
+                        w.public_key_hex = public_key_hex or w.public_key_hex
                     if label:
                         w.label = label
                     return _c(w)
@@ -177,14 +178,25 @@ class MemoryStore(Store):
 
     async def consume_challenge_verify_wallet(self, challenge_id: str, user_id: int, now: float,
                                               address_raw: str, address_friendly: str,
-                                              public_key_hex: str) -> Wallet | None:
+                                              public_key_hex: str | None, method: str = "sign_data") -> Wallet | None:
         async with self.lock:
             c = self.challenges.get(challenge_id)
             if c is None or c.user_id != user_id or c.used_at is not None or c.expires_at <= now:
                 return None
             c.used_at, c.result = now, "verified"
         return await self.add_wallet(user_id, address_raw, address_friendly, label=None, status="verified",
-                                     method="sign_data", public_key_hex=public_key_hex)
+                                     method=method, public_key_hex=public_key_hex)
+
+    async def create_micropay_challenge(self, ch: Challenge, now: float) -> tuple[Challenge, str]:
+        async with self.lock:
+            for x in self.challenges.values():
+                if (x.purpose == "micro_payment" and x.address_raw == ch.address_raw and x.used_at is None
+                        and x.expires_at > now):
+                    return _c(x), ("existing" if x.user_id == ch.user_id else "busy")
+            if ch.id in self.challenges:
+                raise DuplicateError("challenge id")
+            self.challenges[ch.id] = _c(ch)
+            return _c(ch), "created"
 
     async def fail_challenge(self, challenge_id: str, result: str) -> None:
         c = self.challenges.get(challenge_id)
