@@ -163,6 +163,21 @@ class Store(ABC):
     @abstractmethod
     async def list_user_payments(self, user_id: int, limit: int = 10) -> list[Intent]: ...
 
+    @abstractmethod
+    async def accept_terms(self, telegram_id: int, now: float) -> None: ...
+
+    @abstractmethod
+    async def count_link_paid(self, link_id: int) -> int:
+        """Number of successful (confirmed/overpaid) payments made through a link."""
+
+    @abstractmethod
+    async def verified_wallet_owners(self, address_raw: str) -> list[int]:
+        """Telegram IDs of users who verified control of ``address_raw`` (normally zero or one)."""
+
+    @abstractmethod
+    async def open_intents_for(self, payer_user_id: int, recipient_address_raw: str) -> list[Intent]:
+        """Open (unpaid, unexpired-status) intents of a payer towards one recipient address."""
+
     # ---- sent reports ----------------------------------------------------------
     @abstractmethod
     async def record_sent_report(self, intent_id: str, user_id: int, msg_hash: str, wallet_raw: str,
@@ -185,8 +200,10 @@ class Store(ABC):
     async def apply_verdict(self, intent_id: str, tx: ChainTx | None, verdict: Verdict, *, attested: bool,
                             allow_comment_only: bool, actor: str, admin_ids: frozenset[int],
                             report_id: int | None = None, ext_msg_hash: str | None = None,
-                            now: float) -> ApplyResult:
-        """Atomically record evidence and apply the decision (see payments.decisions.decide)."""
+                            now: float, wallet_verified: bool = False) -> ApplyResult:
+        """Atomically record evidence and apply the decision (see payments.decisions.decide).
+
+        ``wallet_verified``: the sender is a wallet the payer verified in the bot (identity 'wallet_verified')."""
 
     @abstractmethod
     async def record_unsolicited(self, tx: ChainTx, recipient_user_id: int | None, reason: str,
