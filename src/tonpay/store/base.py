@@ -86,9 +86,16 @@ class Store(ABC):
     @abstractmethod
     async def consume_challenge_verify_wallet(self, challenge_id: str, user_id: int, now: float,
                                               address_raw: str, address_friendly: str,
-                                              public_key_hex: str) -> Wallet | None:
+                                              public_key_hex: str | None, method: str = "sign_data") -> Wallet | None:
         """Atomically mark an unused, unexpired challenge used and store the verified wallet.
         Returns None if the challenge was already used/expired/belongs to someone else."""
+
+    @abstractmethod
+    async def create_micropay_challenge(self, ch: Challenge, now: float) -> tuple[Challenge, str]:
+        """Create a micro-payment challenge for ``ch.address_raw`` unless one is already open.
+        At most one open (unused, unexpired) micro-payment challenge may exist per address, across all users,
+        so nobody can pile up challenges for someone else's address. Returns (challenge, status) where status
+        is "created", "existing" (the same user's open challenge is returned) or "busy" (another user's)."""
 
     @abstractmethod
     async def fail_challenge(self, challenge_id: str, result: str) -> None: ...
