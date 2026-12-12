@@ -27,8 +27,9 @@ from .worker import Worker
 
 log = logging.getLogger(__name__)
 ALLOWED_UPDATES = ["message", "callback_query", "widget_query", "shared_widget_query", "my_chat_member"]
-COMMANDS = [("start", "شروع"), ("signin", "ثبت‌نام"), ("wallets", "کیف پول‌ها"), ("links", "لینک‌های پرداخت"),
-            ("payments", "پرداخت‌های من"), ("status", "وضعیت پرداخت"), ("help", "راهنما"), ("cancel", "لغو")]
+COMMANDS = [("start", "منوی اصلی"), ("wallets", "کیف پول‌های من"), ("links", "لینک‌های دریافت پول"),
+            ("payments", "تاریخچهٔ پرداخت‌ها"), ("help", "راهنمای کامل"), ("signin", "تغییر نام نمایشی"),
+            ("status", "وضعیت یک پرداخت با کد پیگیری"), ("cancel", "لغو عملیات جاری")]
 
 
 async def _common(settings: Settings) -> tuple[PgStore, SecretBox, BotApi, DbLogHandler]:
