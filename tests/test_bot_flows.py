@@ -16,6 +16,7 @@ from tonpay.security.crypto import SecretBox, generate_master_key
 from tonpay.services.notifier import Notifier
 from tonpay.services.wallet_verify import WalletVerifier
 from tonpay.store.memory import MemoryStore
+from tonpay.store.models import Cursor
 from tonpay.telegram.client import TelegramError
 from tonpay.ton.models import AccountState
 from tonpay.ton.units import format_ton
@@ -37,6 +38,7 @@ class FakeApi:
         self.documents: list[tuple[int, str, bytes]] = []
         self.blocked: set[int] = set()
         self.widget_error: TelegramError | None = None
+        self.edited: list[tuple[int, int, str, object]] = []
         self.mid = 100
 
     async def send_message(self, chat_id, text, reply_markup=None, parse_mode="HTML"):
@@ -45,6 +47,11 @@ class FakeApi:
         self.sent.append((chat_id, text, reply_markup))
         self.mid += 1
         return {"message_id": self.mid}
+
+    async def edit_message_text(self, chat_id, message_id, text, reply_markup=None):
+        self.edited.append((chat_id, message_id, text, reply_markup))
+        self.sent.append((chat_id, text, reply_markup))  # a screen shown to the user either way
+        return True
 
     async def send_widget(self, chat_id, html, caption, chat_data, reply_markup=None, height=None):
         if self.widget_error is not None:
@@ -94,6 +101,16 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.admin = AdminPanel(self.api, self.store, self.engine, self.s, self.box, clock=self.clock)
         self.bot = BotHandlers(self.api, self.store, self.engine, self.verifier, self.s, self.admin, clock=self.clock)
         self.uid = 1000
+        for payer in (1, 3):  # payers in these scenarios are already onboarded (name + accepted rules)
+            await self.store.upsert_user(payer, f"p{payer}", f"Payer{payer}", None)
+            await self.store.register_user(payer, f"Payer{payer}")
+            await self.store.accept_terms(payer, self.clock())
+
+    async def onboard(self, uid, name):
+        """New user: /signin, choose a display name, accept the rules."""
+        await self.text(uid, "/signin")
+        await self.text(uid, name)
+        await self.cb(uid, "t:ok")
 
     def upd(self, kind, body):
         self.uid += 1
@@ -122,8 +139,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
 
     async def make_receiver(self, uid=2):
         """Receiver with a verified wallet (inserted directly; the signData path is tested separately)."""
-        await self.text(uid, "/signin")
-        await self.text(uid, "Shop")
+        await self.onboard(uid, "Shop")
         addr = rand_addr(f"recv{uid}")
         await self.store.add_wallet(uid, addr.raw, addr.friendly(bounceable=False), label=None, status="verified",
                                     method="sign_data", public_key_hex="00" * 32)
@@ -211,8 +227,7 @@ class PaymentFlowTests(Base):
         self.assertEqual(len(self.api.sent), n)
 
     async def test_manual_wallet_is_unverified_and_never_proven(self):
-        await self.text(5, "/signin")
-        await self.text(5, "Ali")
+        await self.onboard(5, "Ali")
         await self.cb(5, "w:add")
         await self.text(5, rand_addr("m").friendly())
         ws = await self.store.list_wallets(5)
@@ -236,8 +251,7 @@ class SignVerifyTests(Base):
         priv, pub, addr, si, code_boc, code_hash = make_wallet()
         self.chain.states[addr.raw] = AccountState("active", code_boc, code_hash)
         self.chain.public_keys[addr.raw] = pub
-        await self.text(7, "/signin")
-        await self.text(7, "Signer")
+        await self.onboard(7, "Signer")
         await self.cb(7, "w:sig")
         cd = json.loads(self.api.widgets[-1]["chat_data"])
         text = cd["t"]
@@ -280,7 +294,7 @@ class SignVerifyTests(Base):
 
     async def test_other_users_challenge_rejected(self):
         priv, pub, addr, si, code_boc, code_hash = make_wallet()
-        await self.text(7, "/signin")
+        await self.onboard(7, "Signer")
         await self.cb(7, "w:sig")
         cd = json.loads(self.api.widgets[-1]["chat_data"])
         res = await self.verifier.verify(from_id=8, data=f"v:{cd['c']}", sign_data_json="{}", wallet_address=addr.raw,
@@ -337,24 +351,21 @@ class WidgetRefusedAndRetryTests(Base):
     REFUSED = TelegramError("sendWidget", 400, "Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
 
     async def test_sign_falls_back_when_widget_refused(self):
-        await self.text(7, "/signin")
-        await self.text(7, "Signer")
+        await self.onboard(7, "Signer")
         self.api.widget_error = self.REFUSED
         await self.cb(7, "w:sig")  # must not raise: the update completes
         self.assertIn("Widget", self.api.last_text())
-        self.assertIn("w:add", json.dumps(self.api.sent[-1][2]))
+        self.assertIn("w:mp", json.dumps(self.api.sent[-1][2]))  # offers the working widget-free path
         self.assertEqual(await self.store.list_wallets(7), [], "nothing may be marked verified")
 
     async def test_other_widget_errors_still_raise(self):
-        await self.text(7, "/signin")
-        await self.text(7, "Signer")
+        await self.onboard(7, "Signer")
         self.api.widget_error = TelegramError("sendWidget", 400, "Bad Request: HTML too long")
         with self.assertRaises(TelegramError):
             await self.cb(7, "w:sig")
 
     async def test_failing_update_is_dropped_after_max_attempts(self):
-        await self.text(7, "/signin")
-        await self.text(7, "Signer")
+        await self.onboard(7, "Signer")
         self.api.widget_error = TelegramError("sendWidget", 500, "Internal Server Error")
         upd = self.upd("callback_query", {"id": "cbX", "from": {"id": 7, "first_name": "x"}, "data": "w:sig",
                                           "message": {"message_id": 1, "chat": {"id": 7, "type": "private"}}})
@@ -374,8 +385,7 @@ class MicroPayVerifyTests(Base):
     """Widget-free wallet verification by a unique micro-payment (SIMULATED chain)."""
 
     async def _setup(self, uid=8):
-        await self.text(uid, "/signin")
-        await self.text(uid, "Gram")
+        await self.onboard(uid, "Gram")
         addr = rand_addr(f"gram{uid}")
         await self.cb(uid, "w:add")
         await self.text(uid, addr.friendly(bounceable=False))
@@ -408,7 +418,7 @@ class MicroPayVerifyTests(Base):
         self.assertIn(t.hash_hex, self.api.last_text())
         self.assertTrue(any(a["action"] == "wallet.verified" for a in self.store.audits))
         await self.cb(8, "l:new")
-        self.assertIn("آدرس ثابت دریافت", self.api.last_text())  # link creation now allowed
+        self.assertIn("مبلغ لینک", self.api.last_text())  # link creation now allowed (single verified wallet)
 
     async def test_wrong_amount_incoming_or_failed_tx_never_verify(self):
         addr, w, ch = await self._setup()
@@ -451,8 +461,7 @@ class MicroPayVerifyTests(Base):
         addr, w, ch = await self._setup()
         await self.cb(8, f"w:mp:{w.id}")  # same user again: same challenge, same amount
         self.assertEqual(sum(1 for c in self.store.challenges.values() if c.purpose == "micro_payment"), 1)
-        await self.text(10, "/signin")
-        await self.text(10, "Other")
+        await self.onboard(10, "Other")
         await self.cb(10, "w:add")
         await self.text(10, addr.friendly(bounceable=False))
         w10 = (await self.store.list_wallets(10))[0]
@@ -461,6 +470,124 @@ class MicroPayVerifyTests(Base):
         self._send(addr, ch.amount_nano)
         await self.cb(10, f"w:mpc:{ch.id}")  # another user cannot redeem user 8's challenge
         self.assertEqual((await self.store.get_wallet(w10.id)).status, "unverified")
+
+
+class UxRedesignTests(Base):
+    """v1.0.8 UX: onboarding gate, editable screens, pagination, confirmations, identity in history."""
+
+    async def test_link_visitor_must_name_and_accept_rules_then_payment_resumes(self):
+        _, link = await self.make_receiver()
+        await self.text(40, f"/start {link.code}")
+        self.assertIn("نام شما در ربات", self.api.last_text())
+        await self.text(40, "Reza")
+        self.assertIn("قوانین استفاده", self.api.last_text())
+        await self.cb(40, "t:no")
+        self.assertIn("پذیرفته نشد", self.api.last_text())
+        await self.cb(40, "w:list")  # nothing works before accepting
+        self.assertIn("قوانین استفاده", self.api.last_text())
+        await self.cb(40, "t:ok")
+        self.assertIn("Shop", self.api.last_text())  # the recipient card of the link opened at the start
+        self.assertIn("pay:go:", json.dumps(self.api.sent[-1][2]))
+        u = await self.store.get_user(40)
+        self.assertEqual((u.display_name, bool(u.terms_accepted_at)), ("Reza", True))
+
+    async def test_buttons_edit_the_same_message(self):
+        await self.onboard(41, "Mina")
+        n_sent = len(self.api.sent)
+        await self.bot.handle_update(self.upd("callback_query", {
+            "id": "e1", "from": {"id": 41, "first_name": "x"}, "data": "w:list",
+            "message": {"message_id": 77, "chat": {"id": 41, "type": "private"}}}))
+        self.assertEqual(self.api.edited[-1][:2], (41, 77))
+        self.assertEqual(len(self.api.sent), n_sent + 1)  # one screen, shown by editing message 77
+
+    async def test_links_paginate_six_per_page(self):
+        _, link = await self.make_receiver()
+        w = (await self.store.list_wallets(2))[0]
+        for _ in range(8):
+            await self.cb(2, f"l:free:{w.id}")
+        await self.cb(2, "l:list")
+        mk = json.dumps(self.api.sent[-1][2])
+        self.assertEqual(mk.count('"l:v:'), 6)
+        self.assertIn('"l:list:1"', mk)
+        await self.cb(2, "l:list:1")
+        self.assertEqual(json.dumps(self.api.sent[-1][2]).count('"l:v:'), 3)
+
+    async def test_link_disable_enable_and_confirmed_delete(self):
+        _, link = await self.make_receiver()
+        await self.cb(2, f"l:v:{link.id}")
+        self.assertIn("1 TON", self.api.last_text())  # the link's amount is shown
+        await self.cb(2, f"l:off:{link.id}")
+        self.assertEqual((await self.store.get_link(link.id)).status, "disabled")
+        await self.text(1, f"/start {link.code}")
+        self.assertIn("فعال نیست", self.api.last_text())
+        await self.cb(2, f"l:on:{link.id}")
+        self.assertEqual((await self.store.get_link(link.id)).status, "active")
+        await self.cb(2, f"l:del:{link.id}")
+        self.assertIn("حذف لینک؟", self.api.last_text())
+        self.assertEqual((await self.store.get_link(link.id)).status, "active", "nothing deleted before confirming")
+        await self.cb(2, f"l:delok:{link.id}")
+        self.assertEqual((await self.store.get_link(link.id)).status, "deleted")
+        self.assertNotIn(link.id, [x.id for x in await self.store.list_links(2)])
+        await self.cb(2, f"l:on:{link.id}")  # a deleted link cannot be re-enabled
+        self.assertEqual((await self.store.get_link(link.id)).status, "deleted")
+
+    async def test_wallet_delete_needs_confirmation(self):
+        await self.onboard(42, "Sara")
+        await self.cb(42, "w:add")
+        await self.text(42, rand_addr("w42").friendly(bounceable=False))
+        w = (await self.store.list_wallets(42))[0]
+        await self.cb(42, f"w:del:{w.id}")
+        self.assertEqual(len(await self.store.list_wallets(42)), 1)
+        await self.cb(42, f"w:delok:{w.id}")
+        self.assertEqual(await self.store.list_wallets(42), [])
+
+    async def test_help_is_command_only_and_within_limit(self):
+        await self.text(43, "/help")
+        body = self.api.last_text()
+        self.assertIn("تفاوت کیف پول‌ها", body)
+        self.assertLess(len(body.encode("utf-16-le")) // 2, 4096)
+        self.assertNotIn("m:help", json.dumps([m for _, _, m in self.api.sent]))
+
+    async def test_checkout_has_money_link_with_exact_amount(self):
+        _, link = await self.make_receiver()
+        self.api.widget_error = TelegramError("sendWidget", 400, "Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+        await self.text(1, f"/start {link.code}")
+        await self.cb(1, f"pay:go:{link.id}")
+        mk = json.dumps(self.api.sent[-1][2])
+        self.assertIn("https://t.me/sendgrams?to=", mk)
+        self.assertIn("amount=1", mk)
+        self.assertIn("آمادهٔ پرداخت", self.api.last_text())
+
+    async def test_no_comment_payment_from_verified_wallet_is_attributed_to_payer(self):
+        addr, link = await self.make_receiver()
+        pw = rand_addr("verified-payer")
+        await self.store.add_wallet(1, pw.raw, pw.friendly(bounceable=False), label=None, status="verified",
+                                    method="micro_payment")
+        await self.text(1, f"/start {link.code}")
+        self.api.widget_error = TelegramError("sendWidget", 400, "Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+        await self.cb(1, f"pay:go:{link.id}")
+        it = [x for x in self.store.intents.values() if x.payer_user_id == 1][0]
+        await self.store.save_cursor(Cursor(addr.raw, 0, None, min_utime=0))
+        t = tx(account=addr.raw, utime=int(self.clock()), in_msg=msg(src=pw.raw, dst=addr.raw, value=TON, comment=None))
+        self.chain.add(t)
+        await self.engine.scan_account(addr.raw)
+        it2 = await self.store.get_intent(it.id)
+        self.assertEqual((it2.status, it2.payer_identity), (S.CONFIRMED.value, "wallet_verified"))
+        self.assertEqual(it2.matched_tx_hash, t.hash_hex)
+        await self.cb(2, "pm:list")
+        self.assertIn("Payer1", self.api.last_text())  # recipient sees the payer's chosen name
+
+    async def test_no_comment_from_unverified_wallet_stays_anonymous(self):
+        addr, link = await self.make_receiver()
+        await self.text(1, f"/start {link.code}")
+        await self.cb(1, f"pay:go:{link.id}")
+        await self.store.save_cursor(Cursor(addr.raw, 0, None, min_utime=0))
+        self.chain.add(tx(account=addr.raw, utime=int(self.clock()),
+                          in_msg=msg(src=rand_addr("stranger").raw, dst=addr.raw, value=TON, comment=None)))
+        await self.engine.scan_account(addr.raw)
+        it = [x for x in self.store.intents.values() if x.payer_user_id == 1][0]
+        self.assertNotEqual((await self.store.get_intent(it.id)).status, S.CONFIRMED.value)
+        self.assertTrue(any(x.status == S.ANONYMOUS.value for x in self.store.intents.values()))
 
 
 class WebhookTests(unittest.IsolatedAsyncioTestCase):
