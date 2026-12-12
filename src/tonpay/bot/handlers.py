@@ -13,6 +13,7 @@ from ..payments.codes import LINK_RE, TRACKING_RE, new_link_code
 from ..payments.engine import PaymentEngine, PaymentError
 from ..payments.states import label
 from ..security.ratelimit import RateLimiter
+from ..services.micropay import MicroPayVerifier
 from ..services.wallet_verify import WalletVerifier
 from ..store.base import DuplicateError, Store
 from ..store.models import Cursor, PaymentLink, User
@@ -24,6 +25,8 @@ from . import texts as T
 from .keyboards import MAIN, btn, kb
 
 log = logging.getLogger(__name__)
+# A failing update is retried (Telegram re-delivers it) at most this many times per process, then dropped.
+MAX_UPDATE_ATTEMPTS = 3
 _NAME_RE = re.compile(r"^[^\x00-\x1f<>]{1,32}$")
 
 
@@ -41,6 +44,9 @@ class BotHandlers:
         self.msg_limiter = RateLimiter(capacity=20, refill_per_second=0.5)
         self.intent_limiter = RateLimiter(capacity=5, refill_per_second=1 / 120)
         self._bg: set[asyncio.Task[Any]] = set()
+        self._failures: dict[int, int] = {}
+        self.micropay = MicroPayVerifier(store, verifier.pool, settings, clock=clock)
+        self.check_limiter = RateLimiter(capacity=6, refill_per_second=1 / 10)
 
     # ------------------------------------------------------------------ entry
     async def handle_update(self, update: dict[str, Any]) -> None:
@@ -65,9 +71,34 @@ class BotHandlers:
             elif kind == "my_chat_member":
                 await self.on_my_chat_member(body)
         except Exception as exc:
-            await self.store.finish_update(uid, False, f"{type(exc).__name__}: {exc}"[:500])
-            raise
+            err = f"{type(exc).__name__}: {exc}"[:500]
+            n = self._failures.get(uid, 0) + 1
+            if n < MAX_UPDATE_ATTEMPTS:
+                self._failures[uid] = n
+                await self.store.finish_update(uid, False, err)
+                raise  # Telegram re-delivers it (polling: offset not advanced; webhook: HTTP 500)
+            # Give up: record it as finished with the error, so it is never processed again and cannot
+            # block later updates. Payment evidence is never dropped by this: chain data is rescanned
+            # independently and sent_transaction reports are persisted before any reply.
+            self._failures.pop(uid, None)
+            log.error("update %s dropped after %d failed attempts: %s", uid, n, err)
+            await self.store.finish_update(uid, True, f"dropped after {n} attempts: {err}"[:500])
+            await self.store.add_system_event("ERROR", "updates", f"update {uid} ({kind}) dropped: {err}"[:500])
+            await self._notify_gave_up(kind, body)
+            return
+        self._failures.pop(uid, None)
         await self.store.finish_update(uid, True)
+
+    async def _notify_gave_up(self, kind: str, body: dict[str, Any]) -> None:
+        """Best effort: tell the user their action failed instead of leaving a spinner or silence."""
+        try:
+            if kind == "widget_query" and body.get("id"):
+                await self.api.answer_widget_query(str(body["id"]), json.dumps({"error": "server"}))
+            frm = body.get("from") or {}
+            if kind in ("message", "callback_query") and isinstance(frm.get("id"), int):
+                await self.api.send_message(int(frm["id"]), T.UPDATE_GAVE_UP)
+        except Exception:  # noqa: BLE001 - notification must never re-raise into the update loop
+            log.info("could not notify user about dropped update", exc_info=True)
 
     async def _user(self, frm: dict[str, Any]) -> User:
         return await self.store.upsert_user(int(frm["id"]), frm.get("username"), frm.get("first_name"),
@@ -183,7 +214,8 @@ class BotHandlers:
                 if o["address_raw"] not in seen:
                     seen.add(o["address_raw"])
                     lines.append(f"• <code>{T.e(T.friendly(o['address_raw'], False))}</code>")
-        rows = [[btn("🔐 تأیید کیف پول تلگرام با امضا", "w:sig")], [btn("➕ افزودن دستی آدرس", "w:add")]]
+        rows = [[btn("💸 تأیید با پرداخت آزمایشی (بدون Widget)", "w:mp")],
+                [btn("🔐 تأیید کیف پول تلگرام با امضا", "w:sig")], [btn("➕ افزودن دستی آدرس", "w:add")]]
         for w in ws[:8]:
             rows.append([btn(f"⭐ پیش‌فرض {w.address_friendly[-6:]}", f"w:def:{w.id}"),
                          btn(f"🗑 حذف {w.address_friendly[-6:]}", f"w:del:{w.id}")])
@@ -199,13 +231,67 @@ class BotHandlers:
                                         status="unverified", method="manual")
         await self.store.set_user_state(user.telegram_id, None)
         await self.store.audit(user.telegram_id, "wallet.add_manual", "wallet", str(w.id), {"address": addr.raw})
-        await self.send(cid, "ثبت شد با وضعیت <b>⚠️ تأییدنشده</b>. این آدرس به‌عنوان کیف پول اثبات‌شده نمایش "
-                             "داده نمی‌شود.\nبرای تأیید (فقط کیف پول تلگرام) از «تأیید با امضا» استفاده کنید.", MAIN)
+        await self.send(cid, "ثبت شد با وضعیت ⚠️ تأییدنشده. این آدرس به‌عنوان کیف پول اثبات‌شده نمایش "
+                             "داده نمی‌شود.\nبرای تأیید، یک پرداخت آزمایشی کوچک از همین کیف پول بفرستید "
+                             "(بدون Widget و بدون امضا).",
+                        kb([btn("💸 تأیید با پرداخت آزمایشی", f"w:mp:{w.id}")], [btn("👛 کیف پول‌ها", "w:list")]))
+
+    async def pick_micropay(self, user: User, cid: int) -> None:
+        ws = [w for w in await self.store.list_wallets(user.telegram_id) if w.status == "unverified"]
+        if not ws:
+            await self.send(cid, "کیف پول تأییدنشده‌ای ندارید. ابتدا آدرس را اضافه کنید.",
+                            kb([btn("➕ افزودن دستی آدرس", "w:add")]))
+            return
+        if len(ws) == 1:
+            await self.start_micropay(user, cid, ws[0].id)
+            return
+        rows = [[btn(f"{w.address_friendly[:6]}…{w.address_friendly[-6:]}", f"w:mp:{w.id}")] for w in ws[:8]]
+        await self.send(cid, T.MICROPAY_PICK, kb(*rows))
+
+    async def start_micropay(self, user: User, cid: int, wallet_id: int) -> None:
+        w = await self.store.get_wallet(wallet_id)
+        if w is None or w.user_id != user.telegram_id or w.status == "removed":
+            await self.send(cid, "کیف پول یافت نشد.")
+            return
+        if w.status == "verified":
+            await self.send(cid, "این کیف پول قبلاً تأیید شده است.", MAIN)
+            return
+        ch, status = await self.micropay.start(user.telegram_id, w)
+        if status == "busy":
+            await self.send(cid, T.MICROPAY_BUSY)
+            return
+        await self.send(cid, T.micropay_instructions(w.address_friendly, int(ch.amount_nano or 0), ch.id, ch.expires_at),
+                        kb([btn("🔄 بررسی پرداخت", f"w:mpc:{ch.id}")], [btn("👛 کیف پول‌ها", "w:list")]))
+
+    async def check_micropay(self, user: User, cid: int, challenge_id: str) -> None:
+        if not self.check_limiter.allow(user.telegram_id):
+            await self.send(cid, "کمی صبر کنید و دوباره بررسی کنید.")
+            return
+        res = await self.micropay.check(user.telegram_id, challenge_id)
+        if res.status == "verified" and res.wallet is not None:
+            await self.send(cid, f"✅ {T.e(res.message)}\n<code>{T.e(res.wallet.address_friendly)}</code>\n"
+                                 f"تراکنش: <code>{T.e(res.tx_hash)}</code>\nاکنون می‌توانید لینک پرداخت بسازید.",
+                            kb([btn("➕ ساخت لینک پرداخت", "l:new")], [btn("👛 کیف پول‌ها", "w:list")]))
+        elif res.status in ("pending", "unavailable"):
+            await self.send(cid, f"⏳ {T.e(res.message)}", kb([btn("🔄 بررسی دوباره", f"w:mpc:{challenge_id}")]))
+        else:
+            await self.send(cid, f"❌ {T.e(res.message)}", kb([btn("💸 درخواست جدید", "w:mp")]))
 
     async def start_sign(self, user: User, cid: int) -> None:
         ch = await self.verifier.new_challenge(user.telegram_id)
-        msg = await self.api.send_widget(cid, SIGN_HTML, caption="تأیید کنترل کیف پول تلگرام با signData",
-                                         chat_data=self.verifier.chat_data(ch))
+        try:
+            msg = await self.api.send_widget(cid, SIGN_HTML, caption="تأیید کنترل کیف پول تلگرام با signData",
+                                             chat_data=self.verifier.chat_data(ch))
+        except TelegramError as exc:
+            if not exc.widget_not_allowed:
+                raise
+            # signData only works inside a widget; there is no other proof path without a Mini App.
+            log.warning("widget not allowed for chat %s: %s", cid, exc.description)
+            await self.store.add_system_event("WARNING", "widgets", f"sendWidget refused (sign): {exc.description}"[:500])
+            await self.send(cid, T.WIDGET_UNAVAILABLE_SIGN, kb([btn("💸 تأیید با پرداخت آزمایشی", "w:mp")],
+                                                               [btn("➕ ثبت دستی آدرس (تأییدنشده)", "w:add")],
+                                                               [btn("👛 کیف پول‌ها", "w:list")]))
+            return
         await self.store.set_challenge_message(ch.id, cid, int(msg["message_id"]))
 
     # -------------------------------------------------------------------- links
@@ -323,8 +409,17 @@ class BotHandlers:
         markup = kb([btn("پرداخت با Tonkeeper", url=links["tonkeeper"])],
                     [btn("سایر کیف پول‌ها / پرداخت دستی", f"pay:ext:{it.tracking_code}")],
                     [btn("🔄 بررسی وضعیت", f"pay:st:{it.tracking_code}")])
-        msg = await self.api.send_widget(cid, CHECKOUT_HTML, caption=T.intent_caption(it),
-                                         chat_data=self.engine.chat_data(it), reply_markup=markup)
+        try:
+            msg = await self.api.send_widget(cid, CHECKOUT_HTML, caption=T.intent_caption(it),
+                                             chat_data=self.engine.chat_data(it), reply_markup=markup)
+        except TelegramError as exc:
+            if not exc.widget_not_allowed:
+                raise
+            # The intent is already stored; external-wallet payment (unproven identity) still works.
+            log.warning("widget not allowed for chat %s: %s", cid, exc.description)
+            await self.store.add_system_event("WARNING", "widgets", f"sendWidget refused (pay): {exc.description}"[:500])
+            await self.send(cid, T.intent_caption(it) + "\n\n" + T.WIDGET_UNAVAILABLE_PAY, markup)
+            return
         await self.store.set_widget_message(it.id, cid, int(msg["message_id"]))
 
     async def show_external(self, user: User, cid: int, code: str) -> None:
@@ -391,6 +486,12 @@ class BotHandlers:
                 await self.send(cid, "آدرس کیف پول TON را بفرستید (فقط آدرس؛ هرگز Seed نفرستید).")
             elif data == "w:sig":
                 await self.start_sign(user, cid)
+            elif data == "w:mp":
+                await self.pick_micropay(user, cid)
+            elif parts[:2] == ["w", "mp"]:
+                await self.start_micropay(user, cid, int(parts[2]))
+            elif parts[:2] == ["w", "mpc"]:
+                await self.check_micropay(user, cid, parts[2])
             elif parts[:2] == ["w", "def"]:
                 ok = await self.store.set_default_wallet(user.telegram_id, int(parts[2]))
                 await self.send(cid, "✅ پیش‌فرض شد." if ok else "یافت نشد.")
