@@ -6,7 +6,10 @@ that sends exactly the challenge amount, can only have been made by whoever hold
 Incoming transfers prove nothing (anyone can send to any address) and are ignored.
 
 Works with a plain send (no message signing, no comment field). The amount is unique per open challenge
-(at most one open micro-payment challenge per address); a comment equal to the challenge code is recorded
+(at most one open micro-payment challenge per address, and only transactions after the challenge count, so
+the random part only has to avoid coinciding with the user's own unrelated sends in that window). The base is
+above wallet minimums (the Telegram "Money"/Gram wallet rejects sends below 0.1 TON). A comment equal to the
+challenge code is recorded
 as extra evidence when the wallet supports it, but never required. Only transactions created after the
 challenge are considered, and each challenge is single-use.
 """
@@ -29,14 +32,19 @@ from ..ton.providers.base import AllProvidersFailed, ProviderPool
 
 log = logging.getLogger(__name__)
 PURPOSE = "micro_payment"
-BASE_NANO = 10_000_000 # 0.01 TON
-STEP_NANO = 1_000 # 0.000001 TON: the unique part has 6 decimals, which wallet apps accept
-UNIQUE_STEPS = 9_999 # amount = 0.010001 .. 0.019999 TON
+# The random part is always below 0.01 TON: amount = base + step * k, 1 <= k <= (0.01 TON - 1) // step.
+UNIQUE_SPAN_NANO = 10_000_000  # 0.01 TON
+ALLOWED_STEPS_NANO = (1_000, 10_000, 100_000, 1_000_000)  # 6, 5, 4 or 3 decimals
 CLOCK_SKEW = 60 # seconds of tolerance between our clock and block time
 
 
-def new_amount_nano() -> int:
-    return BASE_NANO + STEP_NANO * (1 + secrets.randbelow(UNIQUE_STEPS))
+def unique_steps(step_nano: int) -> int:
+    return (UNIQUE_SPAN_NANO - 1) // step_nano
+
+
+def new_amount_nano(base_nano: int, step_nano: int) -> int:
+    """Default settings: 0.100001 .. 0.109999 TON (6 decimals, 9999 possible values)."""
+    return base_nano + step_nano * (1 + secrets.randbelow(unique_steps(step_nano)))
 
 @dataclass
 class MicroCheck:
@@ -75,7 +83,7 @@ class MicroPayVerifier:
         cid = new_challenge_id()
         ch = Challenge(cid, user_id, PURPOSE, f"micro-payment proof for {wallet.address_raw}", self.s.network_id,
                   now, now + self.s.micropay_ttl_seconds, address_raw=wallet.address_raw,
-                  amount_nano=new_amount_nano())
+                  amount_nano=new_amount_nano(self.s.micropay_base_nano, self.s.micropay_step_nano))
         ch, status = await self.store.create_micropay_challenge(ch, now)
         if status == "created":
             await self.store.audit(user_id, "wallet.micropay_started", "challenge", ch.id,
