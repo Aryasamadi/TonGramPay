@@ -18,6 +18,7 @@ class User:
     created_at: float = 0.0
     updated_at: float = 0.0
     registered_at: float | None = None
+    terms_accepted_at: float | None = None
 
     @property
     def tg_name(self) -> str:
@@ -67,7 +68,7 @@ class PaymentLink:
     recipient_address_raw: str
     title: str | None = None
     fixed_amount_nano: int | None = None
-    status: str = "active"  # active | disabled
+    status: str = "active"  # active | disabled | deleted
     created_at: float = 0.0
 
 
@@ -86,7 +87,7 @@ class Intent:
     asset: str = "TON"
     network: str = "-239"
     status_reason: str | None = None
-    payer_identity: str = "pending"  # pending | telegram_attested | unproven | anonymous
+    payer_identity: str = "pending"  # pending | telegram_attested | wallet_verified | unproven | anonymous
     payer_name_snapshot: str | None = None
     payer_username_snapshot: str | None = None
     recipient_name_snapshot: str | None = None
