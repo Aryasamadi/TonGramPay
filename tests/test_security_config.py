@@ -102,6 +102,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(s.finality_mc_margin, 1)
         self.assertIsNone(s.toncenter_finalized_value)
         self.assertEqual(s.indexer_lag_margin_seconds, 10)
+        self.assertEqual((s.micropay_base_nano, s.micropay_step_nano), (100_000_000, 1_000))
+        self.assertEqual(Settings.from_env(env(MICROPAY_STEP_NANO="10000")).micropay_step_nano, 10_000)
         self.assertEqual(Settings.from_env(env(TONCENTER_FINALIZED_VALUE="2")).toncenter_finalized_value, 2)
 
     def test_rejections(self):
@@ -113,7 +115,8 @@ class ConfigTests(unittest.TestCase):
                      {"REPORT_REVIEW_AFTER_SECONDS": "20000", "DEFERRED_MATCH_WAIT_SECONDS": "10000"},
                      {"REPORT_REVIEW_AFTER_SECONDS": "60"}, {"INCOMPLETE_DATA_REVIEW_SECONDS": "1"},
                      {"FINALITY_MC_MARGIN": "0"}, {"TONCENTER_FINALIZED_VALUE": "abc"},
-                     {"INDEXER_LAG_MARGIN_SECONDS": "-1"}):
+                     {"INDEXER_LAG_MARGIN_SECONDS": "-1"}, {"MICROPAY_STEP_NANO": "5000"},
+                     {"MICROPAY_BASE_NANO": "1000"}):
             with self.assertRaises(ConfigError, msg=str(over)):
                 Settings.from_env(env(**over))
 
