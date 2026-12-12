@@ -36,7 +36,7 @@ IDENTITY = {
     "pending": "⏳ هنوز مشخص نیست",
 }
 
-WALLET_STATUS = {"verified": "✅ تأییدشده با امضای کیف پول", "unverified": "⚠️ تأییدنشده (ورود دستی)",
+WALLET_STATUS = {"verified": "✅ تأییدشده", "unverified": "⚠️ تأییدنشده (ورود دستی)",
                  "removed": "حذف‌شده"}
 
 HELP = ("<b>راهنما</b>\n"
@@ -54,7 +54,8 @@ NEVER_SEED = "⚠️ ربات هرگز عبارت بازیابی (Seed) یا ک�
 def wallet_line(w: Wallet) -> str:
     star = "⭐ " if w.is_default else ""
     lbl = f" — {e(w.label)}" if w.label else ""
-    return f"{star}<code>{e(w.address_friendly)}</code>{lbl}\n    {WALLET_STATUS.get(w.status, w.status)}"
+    how = f" ({WALLET_METHOD[w.method]})" if w.status == "verified" and w.method in WALLET_METHOD else ""
+    return f"{star}<code>{e(w.address_friendly)}</code>{lbl}\n    {WALLET_STATUS.get(w.status, w.status)}{how}"
 
 
 def recipient_card(owner: User | None, address_raw: str, verified: bool, fixed_amount: int | None) -> str:
@@ -64,7 +65,7 @@ def recipient_card(owner: User | None, address_raw: str, verified: bool, fixed_a
         f"دریافت‌کننده: <b>{name}</b> <i>(نام انتخابی؛ مدرک هویت نیست)</i>",
         f"Telegram ID دریافت‌کننده: <code>{owner.telegram_id if owner else '—'}</code>",
         f"آدرس ثابت دریافت: <code>{e(friendly(address_raw))}</code>",
-        "وضعیت آدرس: " + ("✅ کنترل آن با امضای کیف پول اثبات شده" if verified else
+        "وضعیت آدرس: " + ("✅ کنترل آن توسط دریافت‌کننده اثبات شده" if verified else
                           "⚠️ تأییدنشده — آدرس را با دریافت‌کننده چک کنید"),
     ]
     if fixed_amount:
@@ -110,3 +111,38 @@ def receipt(it: Intent, *, for_recipient: bool, explorer_tx_url: str, payer: Use
 
 def intent_short(it: Intent) -> str:
     return f"{e(it.tracking_code)} · {format_ton(it.amount_nano)} TON · {e(label(it.status))}"
+
+
+WIDGET_UNAVAILABLE_SIGN = (
+    "⚠️ تلگرام در حال حاضر اجازهٔ ارسال Widget را به این چت نمی‌دهد، بنابراین تأیید کیف پول با امضا "
+    "(signData) فعلاً ممکن نیست؛ این امضا فقط داخل Widget کار می‌کند.\n\nبه‌جای آن می‌توانید کیف پول را با یک "
+    "«پرداخت آزمایشی» کوچک از همان کیف پول تأیید کنید (بدون Widget و بدون امضا): ابتدا آدرس را دستی ثبت کنید و "
+    "سپس «💸 تأیید با پرداخت آزمایشی» را بزنید.")
+
+WIDGET_UNAVAILABLE_PAY = (
+    "⚠️ تلگرام در حال حاضر اجازهٔ ارسال Widget پرداخت را به این چت نمیدهد. میتوانید با دکمههای زیر"
+    "کیف پول خارجی پرداخت کنید. در این حالت پرداخت روی بلاکچین بررسی میشود، اما ارتباط آن با حساب تلگرام"
+    "«اثباتنشده» ثبت میشود و ممکن است به بررسی دستی برود.")
+
+UPDATE_GAVE_UP = "❌ پردازش این درخواست ممکن نشد. لطفاً چند دقیقه بعد دوباره تلاش کنید."
+
+WALLET_METHOD = {"sign_data": "با امضای کیف پول", "micro_payment": "با پرداخت آزمایشی از همین کیف پول"}
+
+
+def micropay_instructions(address_friendly: str, amount_nano: int, code: str, expires_at: float) -> str:
+    return ("💸 تأیید کیف پول با پرداخت آزمایشی (بدون Widget و بدون امضا)\n\n"
+            f"از <b>همین کیف پول</b>:\n<code>{e(address_friendly)}</code>\n"
+            f"دقیقاً این مبلغ را بفرستید:\n<code>{format_ton(amount_nano)}</code> TON\n\n"
+            "• مقصد مهم نیست؛ می‌توانید به همین آدرس خودتان بفرستید (پول در کیف پول خودتان می‌ماند و فقط "
+            "کارمزد شبکه کم می‌شود).\n"
+            "• مبلغ را دقیقاً با همهٔ ارقام اعشار وارد کنید؛ همین مبلغ یکتا اثبات است.\n"
+            f"• اگر کیف پول شما فیلد «پیام/Comment» دارد، این کد را هم بنویسید (اختیاری): <code>{e(code)}</code>\n"
+            f"• مهلت: تا {ts(expires_at)}\n\n"
+            "پس از ارسال، دکمهٔ «بررسی پرداخت» را بزنید. ربات هیچ پولی دریافت نمی‌کند و به کیف پول شما "
+            "دسترسی ندارد.")
+
+MICROPAY_PICK = ("کدام کیف پول را می‌خواهید با پرداخت آزمایشی تأیید کنید؟\n"
+                 "اگر آدرس در فهرست نیست، اول «➕ افزودن دستی آدرس» را بزنید.")
+
+MICROPAY_BUSY = ("برای این آدرس یک درخواست تأیید باز از حساب دیگری وجود دارد. پس از پایان مهلت آن دوباره "
+                 "تلاش کنید.")
