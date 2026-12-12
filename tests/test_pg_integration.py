@@ -75,6 +75,25 @@ class PgConstraintTests(unittest.IsolatedAsyncioTestCase):
         res = await asyncio.wait_for(asyncio.gather(*(mk() for _ in range(10))), timeout=30)
         self.assertEqual(len({r.id for r in res}), 1)
 
+    async def test_micropay_challenge_one_open_per_address_and_verify(self):
+        from tonpay.store.models import Challenge
+        addr = "0:" + "4" * 64
+        now = 1_800_000_000.0
+        mk = lambda cid, uid: Challenge(cid, uid, "micro_payment", "p", "-239", now, now + 1800,  # noqa: E731
+                                        address_raw=addr, amount_nano=10_004_000)
+        ch, st = await self.store.create_micropay_challenge(mk("A" * 16, 1), now)
+        self.assertEqual(st, "created")
+        again, st2 = await self.store.create_micropay_challenge(mk("B" * 16, 1), now)
+        self.assertEqual((again.id, st2), (ch.id, "existing"))
+        self.assertEqual(again.amount_nano, 10_004_000)
+        _, st3 = await self.store.create_micropay_challenge(mk("C" * 16, 2), now)
+        self.assertEqual(st3, "busy")
+        w = await self.store.consume_challenge_verify_wallet(ch.id, 1, now + 10, addr, "UQx", None,
+                                                             method="micro_payment")
+        self.assertEqual((w.status, w.method), ("verified", "micro_payment"))
+        self.assertIsNone(await self.store.consume_challenge_verify_wallet(ch.id, 1, now + 11, addr, "UQx", None,
+                                                                           method="micro_payment"))
+
     async def test_migrations_idempotent(self):
         from tonpay.db.migrate import migrate
         self.assertEqual(await migrate(PG), [])
