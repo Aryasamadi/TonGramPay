@@ -64,6 +64,9 @@ class Settings:
     sign_max_age_seconds: int = 900
     # Widget-free wallet verification: how long the user has to send the unique micro-payment.
     micropay_ttl_seconds: int = 1800
+    # Challenge amount = base + unique part (< 0.01 TON). Base must be >= the wallet's minimum send amount.
+    micropay_base_nano: int = 100_000_000  # 0.1 TON (Telegram "Money"/Gram minimum)
+    micropay_step_nano: int = 1_000  # 6 decimals; use 10000/100000/1000000 if a wallet accepts fewer decimals
     min_amount_nano: int = 10_000_000  # 0.01 TON
     max_amount_nano: int = 10_000 * 10 ** 9
     max_open_intents_per_user: int = 5
@@ -165,6 +168,10 @@ class Settings:
             else:
                 errors.append("TONCENTER_FINALIZED_VALUE must be an integer or empty")
         lag_margin = _int(env, "INDEXER_LAG_MARGIN_SECONDS", 10, 0, 600, errors)
+        mp_base = _int(env, "MICROPAY_BASE_NANO", 100_000_000, 1_000_000, 10 * 10 ** 9, errors)
+        mp_step = _int(env, "MICROPAY_STEP_NANO", 1_000, 1_000, 1_000_000, errors)
+        if mp_step not in (1_000, 10_000, 100_000, 1_000_000):
+            errors.append("MICROPAY_STEP_NANO must be 1000, 10000, 100000 or 1000000")
         if deferred_wait < review_after:
             errors.append("DEFERRED_MATCH_WAIT_SECONDS must be >= REPORT_REVIEW_AFTER_SECONDS")
         if errors:
@@ -190,6 +197,8 @@ class Settings:
             expiry_grace_seconds=_int(env, "EXPIRY_GRACE_SECONDS", 180, 30, 3600, errors),
             challenge_ttl_seconds=_int(env, "SIGN_CHALLENGE_TTL_SECONDS", 300, 60, 1800, errors),
             micropay_ttl_seconds=_int(env, "MICROPAY_TTL_SECONDS", 1800, 300, 86400, errors),
+            micropay_base_nano=mp_base,
+            micropay_step_nano=mp_step,
             sign_max_age_seconds=_int(env, "SIGN_MAX_AGE_SECONDS", 900, 60, 3600, errors),
             min_amount_nano=min_nano,
             max_amount_nano=max_nano,
