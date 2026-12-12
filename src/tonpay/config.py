@@ -62,6 +62,8 @@ class Settings:
     expiry_grace_seconds: int = 180
     challenge_ttl_seconds: int = 300
     sign_max_age_seconds: int = 900
+    # Widget-free wallet verification: how long the user has to send the unique micro-payment.
+    micropay_ttl_seconds: int = 1800
     min_amount_nano: int = 10_000_000  # 0.01 TON
     max_amount_nano: int = 10_000 * 10 ** 9
     max_open_intents_per_user: int = 5
@@ -187,6 +189,7 @@ class Settings:
             tx_valid_seconds=_int(env, "TX_VALID_SECONDS", 300, 60, 900, errors),
             expiry_grace_seconds=_int(env, "EXPIRY_GRACE_SECONDS", 180, 30, 3600, errors),
             challenge_ttl_seconds=_int(env, "SIGN_CHALLENGE_TTL_SECONDS", 300, 60, 1800, errors),
+            micropay_ttl_seconds=_int(env, "MICROPAY_TTL_SECONDS", 1800, 300, 86400, errors),
             sign_max_age_seconds=_int(env, "SIGN_MAX_AGE_SECONDS", 900, 60, 3600, errors),
             min_amount_nano=min_nano,
             max_amount_nano=max_nano,
