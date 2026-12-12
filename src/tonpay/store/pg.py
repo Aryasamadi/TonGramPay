@@ -47,7 +47,8 @@ def U(x: str | None) -> uuid.UUID | None:
 
 def _user(r: Any) -> User:
     return User(r["telegram_id"], r["username"], r["first_name"], r["last_name"], r["display_name"], r["registered"],
-                r["status"], r["bot_blocked"], ep(r["created_at"]) or 0, ep(r["updated_at"]) or 0, ep(r["registered_at"]))
+                r["status"], r["bot_blocked"], ep(r["created_at"]) or 0, ep(r["updated_at"]) or 0, ep(r["registered_at"]),
+                ep(r["terms_accepted_at"]))
 
 
 def _wallet(r: Any) -> Wallet:
@@ -317,8 +318,8 @@ class PgStore(Store):
         return _link(r) if r else None
 
     async def list_links(self, owner_user_id: int) -> list[PaymentLink]:
-        rows = await self.pool.fetch("SELECT * FROM payment_links WHERE owner_user_id=$1 ORDER BY id DESC LIMIT 50",
-                                     owner_user_id)
+        rows = await self.pool.fetch("""SELECT * FROM payment_links WHERE owner_user_id=$1 AND status<>'deleted'
+                                        ORDER BY id DESC LIMIT 300""", owner_user_id)
         return [_link(r) for r in rows]
 
     async def set_link_status(self, link_id: int, owner_user_id: int | None, status: str) -> bool:
@@ -458,6 +459,27 @@ class PgStore(Store):
             acc[r["a"]] = acc.get(r["a"], False) or bool(r["o"])
         return sorted(acc.items())
 
+    async def accept_terms(self, telegram_id: int, now: float) -> None:
+        await self.pool.execute(
+            "UPDATE users SET terms_accepted_at=COALESCE(terms_accepted_at, $2), updated_at=now() WHERE telegram_id=$1",
+            telegram_id, dt(now))
+
+    async def count_link_paid(self, link_id: int) -> int:
+        return int(await self.pool.fetchval(
+            "SELECT count(*) FROM payment_intents WHERE link_id=$1 AND status IN ('confirmed','overpaid')", link_id))
+
+    async def verified_wallet_owners(self, address_raw: str) -> list[int]:
+        rows = await self.pool.fetch(
+            "SELECT DISTINCT user_id FROM wallets WHERE address_raw=$1 AND status='verified' ORDER BY user_id",
+            address_raw)
+        return [int(r["user_id"]) for r in rows]
+
+    async def open_intents_for(self, payer_user_id: int, recipient_address_raw: str) -> list[Intent]:
+        rows = await self.pool.fetch(
+            f"""SELECT * FROM payment_intents WHERE payer_user_id=$1 AND recipient_address_raw=$2
+                AND parent_id IS NULL AND status IN {OPEN_SQL}""", payer_user_id, recipient_address_raw)
+        return [_intent(r) for r in rows]
+
     async def list_user_payments(self, user_id: int, limit: int = 10) -> list[Intent]:
         rows = await self.pool.fetch(
             """SELECT * FROM payment_intents WHERE payer_user_id=$1 OR recipient_user_id=$1
@@ -511,12 +533,13 @@ class PgStore(Store):
     async def apply_verdict(self, intent_id: str, tx: ChainTx | None, verdict: Verdict, *, attested: bool,
                             allow_comment_only: bool, actor: str, admin_ids: frozenset[int],
                             report_id: int | None = None, ext_msg_hash: str | None = None,
-                            now: float) -> ApplyResult:
+                            now: float, wallet_verified: bool = False) -> ApplyResult:
         async with self.pool.acquire() as c, c.transaction():
             r = await c.fetchrow("SELECT * FROM payment_intents WHERE id=$1 FOR UPDATE", U(intent_id))
             it = _intent(r)
             existing = await self.get_tx(tx.hash_hex, c) if tx else None
-            plan = plan_apply(it, existing, tx, verdict, attested=attested, allow_comment_only=allow_comment_only)
+            plan = plan_apply(it, existing, tx, verdict, attested=attested, allow_comment_only=allow_comment_only,
+                              wallet_verified=wallet_verified)
 
             async def rep(status: str, detail: str | None) -> None:
                 if report_id:
