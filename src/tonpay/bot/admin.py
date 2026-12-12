@@ -268,7 +268,8 @@ class AdminPanel:
         pays = await self.store.list_user_payments(tg_id, 5)
         lines = [f"👤 <b>{T.e(u.tg_name)}</b>", f"Telegram ID: <code>{u.telegram_id}</code>",
                  f"نام نمایشی: {T.e(u.display_name or '—')} (انتخابی)", f"ثبت‌نام: {T.ts(u.registered_at)}",
-                 f"وضعیت: {u.status} · ربات بلاک شده: {'بله' if u.bot_blocked else 'خیر'}", "", "<b>کیف پول‌ها:</b>"]
+                 f"وضعیت: {u.status} · ربات بلاک شده: {'بله' if u.bot_blocked else 'خیر'}",
+                 f"قوانین: {T.ts(u.terms_accepted_at) if u.terms_accepted_at else 'پذیرفته‌نشده'}", "", "<b>کیف پول‌ها:</b>"]
         lines += [T.wallet_line(w) for w in ws] or ["—"]
         if obs:
             lines.append("<b>کیف پول‌های مشاهده‌شده در Widget:</b>")
