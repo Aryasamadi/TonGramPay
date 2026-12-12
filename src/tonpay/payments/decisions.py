@@ -31,7 +31,7 @@ def _notice() -> list[tuple[str, str]]:
 
 
 def decide(current_status: str, has_matched_tx: bool, verdict: Verdict, *, attested: bool,
-           allow_comment_only: bool, tx_present: bool) -> Decision:
+           allow_comment_only: bool, tx_present: bool, wallet_verified: bool = False) -> Decision:
     cur = S(current_status)
     o = verdict.outcome
     if verdict.retry:
@@ -59,6 +59,9 @@ def decide(current_status: str, has_matched_tx: bool, verdict: Verdict, *, attes
         bind = True
         if attested:
             target, identity = mapped, "telegram_attested"
+        elif wallet_verified:
+            # Sent from a wallet this payer proved control of in the bot (sign_data or micro_payment).
+            target, identity = mapped, "wallet_verified"
         elif allow_comment_only:
             target, identity = mapped, "unproven"
         else:
