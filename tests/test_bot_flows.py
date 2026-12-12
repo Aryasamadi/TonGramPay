@@ -434,6 +434,19 @@ class MicroPayVerifyTests(Base):
         self.assertEqual((await self.store.get_wallet(w2.id)).status, "unverified")
         self.assertIn("مهلت", self.api.last_text())
 
+    async def test_amount_is_above_gram_minimum_and_round_amount_is_rejected(self):
+        addr, w, ch = await self._setup()
+        self.assertTrue(100_000_001 <= ch.amount_nano <= 109_999_000, ch.amount_nano)  # 0.100001 .. 0.109999 TON
+        self.assertEqual(ch.amount_nano % 1_000, 0)  # at most 6 decimals
+        self.assertNotEqual(ch.amount_nano, 100_000_000)
+        self._send(addr, 100_000_000)  # what the user did in the field test: a round 0.1 TON self-send
+        await self.cb(8, f"w:mpc:{ch.id}")
+        self.assertEqual((await self.store.get_wallet(w.id)).status, "unverified")
+        self.assertIn("هنوز", self.api.last_text())
+        self._send(addr, ch.amount_nano)
+        await self.cb(8, f"w:mpc:{ch.id}")
+        self.assertEqual((await self.store.get_wallet(w.id)).status, "verified")
+
     async def test_one_open_challenge_per_address_and_owner_only(self):
         addr, w, ch = await self._setup()
         await self.cb(8, f"w:mp:{w.id}")  # same user again: same challenge, same amount
