@@ -29,6 +29,16 @@ class TelegramError(Exception):
         return self.code == 403 or "bot was blocked" in d or "user is deactivated" in d or "chat not found" in d
 
     @property
+    def widget_not_allowed(self) -> bool:
+        """Telegram refused to deliver a widget to this chat (e.g. INPUT_MEDIA_WIDGET_NOT_ALLOWED).
+
+        Not documented in the Bot API; observed when widgets are unavailable for the bot/chat pair.
+        Retrying the same request does not help, so callers must fall back instead of raising.
+        """
+        d = self.description.upper()
+        return self.code == 400 and "WIDGET" in d and "NOT_ALLOWED" in d
+
+    @property
     def not_modified(self) -> bool:
         return "message is not modified" in self.description.lower()
 
