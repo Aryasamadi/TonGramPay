@@ -244,7 +244,28 @@ class PgStore(Store):
         if not r:
             return None
         return Challenge(r["id"], r["user_id"], r["purpose"], r["payload_text"], r["network"], ep(r["created_at"]) or 0,
-                         ep(r["expires_at"]) or 0, ep(r["used_at"]), r["chat_id"], r["message_id"], r["result"])
+                         ep(r["expires_at"]) or 0, ep(r["used_at"]), r["chat_id"], r["message_id"], r["result"],
+                         r["address_raw"], int(r["amount_nano"]) if r["amount_nano"] is not None else None)
+
+    async def create_micropay_challenge(self, ch: Challenge, now: float) -> tuple[Challenge, str]:
+        async with self.pool.acquire() as c, c.transaction():
+            # Serialize per address so two concurrent starts cannot both create a challenge.
+            await c.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"micropay:{ch.address_raw}")
+            r = await c.fetchrow(
+                """SELECT id, user_id FROM sign_challenges WHERE purpose='micro_payment' AND address_raw=$1
+                   AND used_at IS NULL AND expires_at > $2 ORDER BY created_at DESC LIMIT 1""",
+                ch.address_raw, dt(now))
+            if r is not None:
+                existing = await self.get_challenge(r["id"])
+                if existing is None:  # pragma: no cover - row seen above inside the same transaction
+                    raise DuplicateError("challenge")
+                return existing, ("existing" if r["user_id"] == ch.user_id else "busy")
+            await c.execute(
+                """INSERT INTO sign_challenges(id, user_id, purpose, payload_text, network, created_at, expires_at,
+                     address_raw, amount_nano) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)""",
+                ch.id, ch.user_id, ch.purpose, ch.payload_text, ch.network, dt(ch.created_at), dt(ch.expires_at),
+                ch.address_raw, D(ch.amount_nano))
+            return ch, "created"
 
     async def set_challenge_message(self, challenge_id: str, chat_id: int, message_id: int) -> None:
         await self.pool.execute("UPDATE sign_challenges SET chat_id=$2, message_id=$3 WHERE id=$1",
@@ -252,7 +273,7 @@ class PgStore(Store):
 
     async def consume_challenge_verify_wallet(self, challenge_id: str, user_id: int, now: float,
                                               address_raw: str, address_friendly: str,
-                                              public_key_hex: str) -> Wallet | None:
+                                              public_key_hex: str | None, method: str = "sign_data") -> Wallet | None:
         async with self.pool.acquire() as c, c.transaction():
             ok = await c.fetchval(
                 """UPDATE sign_challenges SET used_at=$3, result='verified'
@@ -264,10 +285,11 @@ class PgStore(Store):
                 "SELECT EXISTS(SELECT 1 FROM wallets WHERE user_id=$1 AND is_default AND status<>'removed')", user_id)
             r = await c.fetchrow(
                 """INSERT INTO wallets(user_id, address_raw, address_friendly, status, method, public_key_hex, is_default,
-                     verified_at) VALUES ($1,$2,$3,'verified','sign_data',$4,$5,now())
-                   ON CONFLICT (user_id, address_raw) DO UPDATE SET status='verified', method='sign_data',
-                     public_key_hex=EXCLUDED.public_key_hex, verified_at=now() RETURNING *""",
-                user_id, address_raw, address_friendly, public_key_hex, not has_default)
+                     verified_at) VALUES ($1,$2,$3,'verified',$6,$4,$5,now())
+                   ON CONFLICT (user_id, address_raw) DO UPDATE SET status='verified', method=EXCLUDED.method,
+                     public_key_hex=COALESCE(EXCLUDED.public_key_hex, wallets.public_key_hex), verified_at=now()
+                   RETURNING *""",
+                user_id, address_raw, address_friendly, public_key_hex, not has_default, method)
             return _wallet(r)
 
     async def fail_challenge(self, challenge_id: str, result: str) -> None:
