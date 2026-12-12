@@ -427,6 +427,16 @@ class PaymentEngine:
         comment = normalize_comment(m.comment)
         it = await self.store.get_intent_by_comment(comment) if comment and TRACKING_RE.match(comment) else None
         recipient_user = await self.store.recipient_user_for_account(account_raw)
+        by_wallet = False
+        if it is None and not (comment and TRACKING_RE.match(comment)):
+            # No tracking code: attribute only by IDENTITY, never by amount/time. The sender must be a wallet
+            # whose control a user proved in the bot, and that user must have exactly one open order to this
+            # recipient address. Anything ambiguous stays anonymous for review.
+            candidates: list[Intent] = []
+            for owner in await self.store.verified_wallet_owners(m.source_raw):
+                candidates += await self.store.open_intents_for(owner, account_raw)
+            if len(candidates) == 1:
+                it, by_wallet = candidates[0], True
         if it is None:
             reason = "no comment" if not comment else ("unknown tracking code" if comment and TRACKING_RE.match(comment)
                                                        else "comment is not a tracking code")
@@ -451,7 +461,8 @@ class PaymentEngine:
                 return "retry"
             # Waited long enough: record it unattested. If the widget later proves this transaction, the
             # payer identity is upgraded (plan_apply "upgrade"); otherwise it is a duplicate or a review case.
-        verdict = evaluate_incoming(tx, Expected(it.recipient_address_raw, it.amount_nano, it.comment))
+        verdict = evaluate_incoming(tx, Expected(it.recipient_address_raw, it.amount_nano,
+                                                 None if by_wallet else it.comment))
         if verdict.retry:
             if not in_job:
                 await self._defer_tx(it.id, account_raw, tx, now, verdict.reason)
@@ -460,9 +471,12 @@ class PaymentEngine:
                 return "retry"
             verdict = Verdict(Outcome.NEEDS_REVIEW, f"provider data still incomplete after re-reads: {verdict.reason}",
                               m.value_nano, m.source_raw)
+        owners = await self.store.verified_wallet_owners(m.source_raw)
+        wallet_verified = it.payer_user_id is not None and it.payer_user_id in owners
         await self.store.apply_verdict(it.id, tx, verdict, attested=False,
                                        allow_comment_only=self.s.allow_comment_only_confirmation,
-                                       actor="scanner", admin_ids=self.s.admin_ids, now=now)
+                                       actor="scanner", admin_ids=self.s.admin_ids, now=now,
+                                       wallet_verified=wallet_verified)
         return "done"
 
     async def match_deferred_tx(self, ref: str, since: float) -> JobOutcome:
