@@ -9,7 +9,7 @@ import unittest
 
 from tonpay.webhook import make_webhook_app
 from tonpay.bot.admin import AdminPanel
-from tonpay.bot.handlers import BotHandlers
+from tonpay.bot.handlers import MAX_UPDATE_ATTEMPTS, BotHandlers
 from tonpay.payments.engine import PaymentEngine
 from tonpay.payments.states import PaymentStatus as S
 from tonpay.security.crypto import SecretBox, generate_master_key
@@ -18,9 +18,10 @@ from tonpay.services.wallet_verify import WalletVerifier
 from tonpay.store.memory import MemoryStore
 from tonpay.telegram.client import TelegramError
 from tonpay.ton.models import AccountState
+from tonpay.ton.units import format_ton
 from tonpay.ton.providers.base import ProviderHandle, ProviderPool
 from tonpay.ton.signdata import SignDataResult, build_signed_message
-from tests.fakes import Clock, FakeChain, rand_addr, settings, widget_payment
+from tests.fakes import Clock, FakeChain, h64, msg, rand_addr, settings, tx, widget_payment
 from tests.test_ton_core import make_wallet
 
 TON = 10 ** 9
@@ -35,6 +36,7 @@ class FakeApi:
         self.deleted: list[tuple[int, int]] = []
         self.documents: list[tuple[int, str, bytes]] = []
         self.blocked: set[int] = set()
+        self.widget_error: TelegramError | None = None
         self.mid = 100
 
     async def send_message(self, chat_id, text, reply_markup=None, parse_mode="HTML"):
@@ -45,6 +47,8 @@ class FakeApi:
         return {"message_id": self.mid}
 
     async def send_widget(self, chat_id, html, caption, chat_data, reply_markup=None, height=None):
+        if self.widget_error is not None:
+            raise self.widget_error
         self.mid += 1
         self.widgets.append({"chat_id": chat_id, "html": html, "caption": caption, "chat_data": chat_data,
                              "message_id": self.mid, "markup": reply_markup})
@@ -325,6 +329,125 @@ class AdminTests(Base):
         self.assertEqual(len(self.api.documents), 1)
         await self.cb(999, "ad:sys")
         self.assertIn("وضعیت سیستم", self.api.last_text())
+
+
+class WidgetRefusedAndRetryTests(Base):
+    """Regression for INPUT_MEDIA_WIDGET_NOT_ALLOWED and the endless re-processing of a failing update."""
+
+    REFUSED = TelegramError("sendWidget", 400, "Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+
+    async def test_sign_falls_back_when_widget_refused(self):
+        await self.text(7, "/signin")
+        await self.text(7, "Signer")
+        self.api.widget_error = self.REFUSED
+        await self.cb(7, "w:sig")  # must not raise: the update completes
+        self.assertIn("Widget", self.api.last_text())
+        self.assertIn("w:add", json.dumps(self.api.sent[-1][2]))
+        self.assertEqual(await self.store.list_wallets(7), [], "nothing may be marked verified")
+
+    async def test_other_widget_errors_still_raise(self):
+        await self.text(7, "/signin")
+        await self.text(7, "Signer")
+        self.api.widget_error = TelegramError("sendWidget", 400, "Bad Request: HTML too long")
+        with self.assertRaises(TelegramError):
+            await self.cb(7, "w:sig")
+
+    async def test_failing_update_is_dropped_after_max_attempts(self):
+        await self.text(7, "/signin")
+        await self.text(7, "Signer")
+        self.api.widget_error = TelegramError("sendWidget", 500, "Internal Server Error")
+        upd = self.upd("callback_query", {"id": "cbX", "from": {"id": 7, "first_name": "x"}, "data": "w:sig",
+                                          "message": {"message_id": 1, "chat": {"id": 7, "type": "private"}}})
+        for _ in range(MAX_UPDATE_ATTEMPTS - 1):
+            with self.assertRaises(TelegramError):
+                await self.bot.handle_update(upd)
+        before = len(self.api.sent)
+        await self.bot.handle_update(upd)  # last attempt: swallowed, user told, marked done
+        self.assertEqual(len(self.api.sent), before + 1)
+        self.assertIn("ممکن نشد", self.api.last_text())
+        self.api.widget_error = None
+        await self.bot.handle_update(upd)  # redelivery after giving up is ignored
+        self.assertEqual(len(self.api.widgets), 0)
+
+
+class MicroPayVerifyTests(Base):
+    """Widget-free wallet verification by a unique micro-payment (SIMULATED chain)."""
+
+    async def _setup(self, uid=8):
+        await self.text(uid, "/signin")
+        await self.text(uid, "Gram")
+        addr = rand_addr(f"gram{uid}")
+        await self.cb(uid, "w:add")
+        await self.text(uid, addr.friendly(bounceable=False))
+        w = (await self.store.list_wallets(uid))[0]
+        self.assertEqual(w.status, "unverified")
+        await self.cb(uid, f"w:mp:{w.id}")
+        ch = next(c for c in self.store.challenges.values() if c.purpose == "micro_payment" and c.user_id == uid)
+        self.assertIn(format_ton(ch.amount_nano), self.api.last_text())
+        return addr, w, ch
+
+    def _send(self, addr, amount, *, to=None, comment=None, utime=None, external=True, final=True, ok=True):
+        dst = to or addr.raw
+        t = tx(account=addr.raw, utime=int(utime if utime is not None else self.clock()), final=final,
+               in_msg=msg(src=None if external else rand_addr("someone").raw, dst=addr.raw,
+                          value=None if external else amount, external=external, hash_hex=h64()),
+               out_msgs=(msg(src=addr.raw, dst=dst, value=amount, comment=comment),), aborted=not ok,
+               compute_success=ok)
+        self.chain.add(t)
+        return t
+
+    async def test_plain_self_send_verifies_and_unlocks_links(self):
+        addr, w, ch = await self._setup()
+        await self.cb(8, f"w:mpc:{ch.id}")
+        self.assertIn("هنوز", self.api.last_text())  # nothing sent yet
+        t = self._send(addr, ch.amount_nano)  # plain send to own address, no comment
+        await self.cb(8, f"w:mpc:{ch.id}")
+        w2 = await self.store.get_wallet(w.id)
+        self.assertEqual((w2.status, w2.method), ("verified", "micro_payment"))
+        self.assertIsNotNone(w2.verified_at)
+        self.assertIn(t.hash_hex, self.api.last_text())
+        self.assertTrue(any(a["action"] == "wallet.verified" for a in self.store.audits))
+        await self.cb(8, "l:new")
+        self.assertIn("آدرس ثابت دریافت", self.api.last_text())  # link creation now allowed
+
+    async def test_wrong_amount_incoming_or_failed_tx_never_verify(self):
+        addr, w, ch = await self._setup()
+        self._send(addr, ch.amount_nano + 1000)  # off by one unit
+        self._send(addr, ch.amount_nano, external=False)  # someone else sent it TO the wallet
+        self._send(addr, ch.amount_nano, ok=False)  # failed execution
+        self._send(addr, ch.amount_nano, final=False)  # not final yet
+        self._send(addr, ch.amount_nano, utime=ch.created_at - 3600)  # before the challenge
+        await self.cb(8, f"w:mpc:{ch.id}")
+        self.assertEqual((await self.store.get_wallet(w.id)).status, "unverified")
+
+    async def test_challenge_is_single_use_and_expires(self):
+        addr, w, ch = await self._setup()
+        self._send(addr, ch.amount_nano, comment=ch.id)
+        await self.cb(8, f"w:mpc:{ch.id}")
+        self.assertEqual((await self.store.get_wallet(w.id)).status, "verified")
+        await self.cb(8, f"w:mpc:{ch.id}")
+        self.assertIn("قبلاً", self.api.last_text())
+        addr2, w2, ch2 = await self._setup(uid=9)
+        self.clock.advance(self.s.micropay_ttl_seconds + 120)
+        self._send(addr2, ch2.amount_nano)
+        await self.cb(9, f"w:mpc:{ch2.id}")
+        self.assertEqual((await self.store.get_wallet(w2.id)).status, "unverified")
+        self.assertIn("مهلت", self.api.last_text())
+
+    async def test_one_open_challenge_per_address_and_owner_only(self):
+        addr, w, ch = await self._setup()
+        await self.cb(8, f"w:mp:{w.id}")  # same user again: same challenge, same amount
+        self.assertEqual(sum(1 for c in self.store.challenges.values() if c.purpose == "micro_payment"), 1)
+        await self.text(10, "/signin")
+        await self.text(10, "Other")
+        await self.cb(10, "w:add")
+        await self.text(10, addr.friendly(bounceable=False))
+        w10 = (await self.store.list_wallets(10))[0]
+        await self.cb(10, f"w:mp:{w10.id}")
+        self.assertIn("حساب دیگری", self.api.last_text())
+        self._send(addr, ch.amount_nano)
+        await self.cb(10, f"w:mpc:{ch.id}")  # another user cannot redeem user 8's challenge
+        self.assertEqual((await self.store.get_wallet(w10.id)).status, "unverified")
 
 
 class WebhookTests(unittest.IsolatedAsyncioTestCase):
